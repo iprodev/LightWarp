@@ -1,0 +1,21 @@
+# wireguard-go (vendored)
+
+Upstream: https://git.zx2c4.com/wireguard-go — module `golang.zx2c4.com/wireguard`
+version `v0.0.0-20261024220952-b3bc704ef0ee`, MIT licensed (see LICENSE).
+
+Only the packages LightWarp needs are copied (tests, `tun/netstack` and the
+command are left out) and imports point at this directory.
+
+The one functional change is in `device/queueconstants_default.go` and
+`device/queueconstants_android.go`: the low-memory constants
+
+    MaxSegmentSize             = 2048 - 32   // upstream: 65535
+    PreallocatedBuffersPerPool = 1024        // upstream: 0 (unbounded)
+
+Upstream sizes every packet buffer for 64 KiB UDP GSO/GRO batches. LightWarp
+uses its own batch-1 UDP bind without offloads, so each 1280-byte packet only
+needs ~1.3 KiB. With upstream values a busy tunnel can pin hundreds of 64 KiB
+buffers; with these it uses 2 KiB each and at most 1024 of them.
+
+To update: copy the same packages from a newer upstream, rewrite the import
+paths and re-apply the two constants.

@@ -1,0 +1,21 @@
+services:
+  lightwarp:
+    image: ghcr.io/iprodev/lightwarp:latest
+    # build: .
+    container_name: lightwarp
+    restart: unless-stopped
+    volumes:
+      - lightwarp-data:/data
+      # - ./config.yaml:/etc/lightwarp/config.yaml:ro
+    ports:
+      - "127.0.0.1:40000-40004:40000-40004"   # rotating + per-tunnel SOCKS5
+      - "127.0.0.1:41000:41000"               # rotating HTTP proxy
+      - "127.0.0.1:9090:9090"                 # API / metrics
+    environment:
+      GOMEMLIMIT: 64MiB
+    deploy:
+      resources:
+        limits:
+          memory: 96M
+volumes:
+  lightwarp-data:

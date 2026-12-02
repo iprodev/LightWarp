@@ -1,0 +1,166 @@
+name: Release
+
+# Two ways to publish a version:
+#  1. Actions → Release → "Run workflow": pick patch / minor / major (or type
+#     an exact version). The workflow computes the next vX.Y.Z from the latest
+#     tag, creates the tag, builds every binary and publishes the release.
+#  2. Push a tag yourself:  git tag v1.2.3 && git push origin v1.2.3
+
+on:
+  push:
+    tags: ["v[0-9]+.[0-9]+.[0-9]+*"]
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: "Version bump from the latest tag"
+        type: choice
+        options: [patch, minor, major]
+        default: patch
+      version:
+        description: "Exact version instead of a bump (e.g. v1.4.0 or v2.0.0-beta.1); leave empty to bump"
+        required: false
+        default: ""
+      prerelease:
+        description: "Mark as pre-release"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+  packages: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.v.outputs.tag }}
+      prerelease: ${{ steps.v.outputs.prerelease }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Work out the version
+        id: v
+        env:
+          EVENT: ${{ github.event_name }}
+          BUMP: ${{ inputs.bump }}
+          EXACT: ${{ inputs.version }}
+          PRE: ${{ inputs.prerelease }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT" = push ]; then
+            tag="$GITHUB_REF_NAME"
+          elif [ -n "$EXACT" ]; then
+            tag="$EXACT"; [[ "$tag" == v* ]] || tag="v$tag"
+          else
+            last="$(git tag --list 'v[0-9]*.[0-9]*.[0-9]*' --sort=-v:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -1 || true)"
+            last="${last:-v0.0.0}"
+            IFS=. read -r major minor patch <<<"${last#v}"
+            case "$BUMP" in
+              major) major=$((major + 1)); minor=0; patch=0 ;;
+              minor) minor=$((minor + 1)); patch=0 ;;
+              *)     patch=$((patch + 1)) ;;
+            esac
+            tag="v${major}.${minor}.${patch}"
+            echo "latest tag: $last -> $tag ($BUMP)"
+          fi
+          if ! [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::'$tag' is not a semantic version like v1.2.3 or v1.2.3-beta.1"; exit 1
+          fi
+          prerelease=false
+          if [ "$PRE" = true ] || [[ "$tag" == *-* ]]; then prerelease=true; fi
+          if [ "$EVENT" != push ]; then
+            if git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then
+              echo "::error::tag $tag already exists"; exit 1
+            fi
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git tag -a "$tag" -m "LightWarp $tag"
+            git push origin "$tag"
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "prerelease=$prerelease" >> "$GITHUB_OUTPUT"
+          echo "### LightWarp $tag" >> "$GITHUB_STEP_SUMMARY"
+
+  binaries:
+    needs: version
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.version.outputs.tag }}
+          fetch-depth: 0
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Test
+        run: go test -count=1 ./...
+      - name: Build all platforms
+        run: scripts/build-release.sh "${{ needs.version.outputs.tag }}"
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.version.outputs.tag }}
+          PRERELEASE: ${{ needs.version.outputs.prerelease }}
+        run: |
+          set -euo pipefail
+          cat > notes.md <<EOF
+          ## Install
+
+          \`\`\`bash
+          # Linux server (systemd)
+          curl -fsSL https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/main/install.sh | sudo bash -s -- --version ${TAG}
+          # Docker
+          docker run -d -v lightwarp-data:/data -p 127.0.0.1:40000-40004:40000-40004 ghcr.io/${GITHUB_REPOSITORY_OWNER}/lightwarp:${TAG}
+          \`\`\`
+
+          Pick the binary for your platform below (\`lightwarp-android-arm64\` for Termux,
+          \`lightwarp-linux-mipsle-softfloat\` for most OpenWrt routers). Verify with \`sha256sums.txt\`.
+          EOF
+          sed -i 's/^          //' notes.md
+          flags=()
+          [ "$PRERELEASE" = true ] && flags+=(--prerelease)
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/* --clobber
+          else
+            gh release create "$TAG" dist/* --verify-tag --title "LightWarp $TAG" \
+              --notes-file notes.md --generate-notes "${flags[@]}"
+          fi
+
+  docker:
+    needs: version
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.version.outputs.tag }}
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - name: Image tags
+        id: tags
+        env:
+          TAG: ${{ needs.version.outputs.tag }}
+          PRERELEASE: ${{ needs.version.outputs.prerelease }}
+        run: |
+          img="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/lightwarp"
+          tags="${img}:${TAG}"
+          if [ "$PRERELEASE" != true ]; then
+            v="${TAG#v}"; tags="${tags},${img}:${v%.*},${img}:latest"
+          fi
+          echo "tags=$tags" >> "$GITHUB_OUTPUT"
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64,linux/arm/v7
+          push: true
+          build-args: VERSION=${{ needs.version.outputs.tag }}
+          tags: ${{ steps.tags.outputs.tags }}

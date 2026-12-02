@@ -1,0 +1,231 @@
+// Package api serves the local management API and Prometheus metrics.
+package api
+
+import (
+	"crypto/subtle"
+	"encoding/json"
+	"fmt"
+	"log/slog"
+	"net"
+	"net/http"
+	"net/http/pprof"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/iprodev/LightWarp/internal/pool"
+)
+
+// Server is the management API.
+type Server struct {
+	Pool  *pool.Pool
+	Token string
+	Log   *slog.Logger
+	// ProxyHost replaces 0.0.0.0/:: in exported proxy URLs.
+	ProxyHost string
+	Auth      [2]string // username, password for exported URLs
+	// Pprof exposes /debug/pprof (behind the token) for memory profiling.
+	Pprof bool
+
+	srv *http.Server
+}
+
+// Start listens on addr.
+func (s *Server) Start(addr string) error {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /healthz", s.healthz)
+	mux.HandleFunc("GET /metrics", s.auth(s.metrics))
+	mux.HandleFunc("GET /api/status", s.auth(s.status))
+	mux.HandleFunc("GET /api/export", s.auth(s.export))
+	mux.HandleFunc("POST /api/check", s.auth(s.action(func(int) error { return s.Pool.Check(0) }, false)))
+	mux.HandleFunc("POST /api/slots/{n}/check", s.auth(s.action(s.Pool.Check, true)))
+	mux.HandleFunc("POST /api/slots/{n}/rotate", s.auth(s.action(s.Pool.Rotate, true)))
+	mux.HandleFunc("POST /api/slots/{n}/replace", s.auth(s.action(s.Pool.Replace, true)))
+	if s.Pprof {
+		mux.HandleFunc("GET /debug/pprof/", s.auth(pprof.Index))
+		mux.HandleFunc("GET /debug/pprof/profile", s.auth(pprof.Profile))
+		mux.HandleFunc("GET /debug/pprof/symbol", s.auth(pprof.Symbol))
+	}
+	ln, err := net.Listen("tcp", addr)
+	if err != nil {
+		return err
+	}
+	s.srv = &http.Server{Handler: mux, ReadHeaderTimeout: 10 * time.Second}
+	go func() { _ = s.srv.Serve(ln) }()
+	return nil
+}
+
+// Close stops the server.
+func (s *Server) Close() {
+	if s.srv != nil {
+		_ = s.srv.Close()
+	}
+}
+
+func (s *Server) auth(h http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if s.Token != "" {
+			got := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+			if got == "" {
+				got = r.URL.Query().Get("token")
+			}
+			if subtle.ConstantTimeCompare([]byte(got), []byte(s.Token)) != 1 {
+				http.Error(w, "unauthorized", http.StatusUnauthorized)
+				return
+			}
+		}
+		h(w, r)
+	}
+}
+
+func writeJSON(w http.ResponseWriter, code int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(code)
+	enc := json.NewEncoder(w)
+	enc.SetIndent("", "  ")
+	_ = enc.Encode(v)
+}
+
+func (s *Server) healthz(w http.ResponseWriter, _ *http.Request) {
+	st := s.Pool.Status()
+	code := http.StatusOK
+	if st.Healthy == 0 {
+		code = http.StatusServiceUnavailable
+	}
+	writeJSON(w, code, map[string]int{"healthy": st.Healthy, "count": st.Count})
+}
+
+func (s *Server) status(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusOK, s.Pool.Status())
+}
+
+func (s *Server) action(fn func(int) error, needSlot bool) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		n := 0
+		if needSlot {
+			var err error
+			if n, err = strconv.Atoi(r.PathValue("n")); err != nil {
+				writeJSON(w, http.StatusBadRequest, map[string]string{"error": "bad slot number"})
+				return
+			}
+		}
+		if err := fn(n); err != nil {
+			writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error()})
+			return
+		}
+		if needSlot {
+			for _, ss := range s.Pool.Status().Slots {
+				if ss.Index == n {
+					writeJSON(w, http.StatusOK, ss)
+					return
+				}
+			}
+		}
+		writeJSON(w, http.StatusOK, s.Pool.Status())
+	}
+}
+
+func (s *Server) proxyURL(scheme, addr string) string {
+	host, port, err := net.SplitHostPort(addr)
+	if err != nil {
+		return ""
+	}
+	if ip := net.ParseIP(host); ip != nil && ip.IsUnspecified() && s.ProxyHost != "" {
+		host = s.ProxyHost
+	}
+	cred := ""
+	if s.Auth[0] != "" || s.Auth[1] != "" {
+		cred = s.Auth[0] + ":" + s.Auth[1] + "@"
+	}
+	return scheme + "://" + cred + net.JoinHostPort(host, port)
+}
+
+// export lists proxy URLs: ?format=list (default), json, or socks/http only
+// with ?type=socks|http. ?healthy=1 limits the list to healthy tunnels.
+func (s *Server) export(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	onlyHealthy := q.Get("healthy") == "1" || q.Get("healthy") == "true"
+	typ := q.Get("type")
+	st := s.Pool.Status()
+	type item struct {
+		Slot    int    `json:"slot"`
+		Type    string `json:"type"`
+		URL     string `json:"url"`
+		Healthy bool   `json:"healthy"`
+		ExitIP  string `json:"exit_ip,omitempty"`
+	}
+	var items []item
+	for _, ss := range st.Slots {
+		if onlyHealthy && !ss.Healthy {
+			continue
+		}
+		if ss.Socks != "" && typ != "http" {
+			items = append(items, item{ss.Index, "socks5", s.proxyURL("socks5", ss.Socks), ss.Healthy, ss.ExitIP})
+		}
+		if ss.HTTP != "" && typ != "socks" {
+			items = append(items, item{ss.Index, "http", s.proxyURL("http", ss.HTTP), ss.Healthy, ss.ExitIP})
+		}
+	}
+	if q.Get("format") == "json" {
+		writeJSON(w, http.StatusOK, map[string]any{
+			"pool_socks": s.proxyURL("socks5", st.PoolSocks),
+			"pool_http":  s.proxyURL("http", st.PoolHTTP),
+			"proxies":    items,
+		})
+		return
+	}
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	for _, it := range items {
+		fmt.Fprintln(w, it.URL)
+	}
+}
+
+func (s *Server) metrics(w http.ResponseWriter, _ *http.Request) {
+	st := s.Pool.Status()
+	w.Header().Set("Content-Type", "text/plain; version=0.0.4")
+	b := &strings.Builder{}
+	gauge := func(name, help string) { fmt.Fprintf(b, "# HELP %s %s\n# TYPE %s gauge\n", name, help, name) }
+	counter := func(name, help string) { fmt.Fprintf(b, "# HELP %s %s\n# TYPE %s counter\n", name, help, name) }
+
+	gauge("lightwarp_tunnels", "Configured tunnels.")
+	fmt.Fprintf(b, "lightwarp_tunnels %d\n", st.Count)
+	gauge("lightwarp_tunnels_healthy", "Tunnels that passed the last health check.")
+	fmt.Fprintf(b, "lightwarp_tunnels_healthy %d\n", st.Healthy)
+	gauge("lightwarp_resident_memory_bytes", "Process RSS.")
+	fmt.Fprintf(b, "lightwarp_resident_memory_bytes %d\n", st.RSSBytes)
+	gauge("lightwarp_heap_inuse_bytes", "Go heap in use.")
+	fmt.Fprintf(b, "lightwarp_heap_inuse_bytes %d\n", st.HeapBytes)
+
+	gauge("lightwarp_tunnel_up", "1 if the tunnel is healthy.")
+	for _, ss := range st.Slots {
+		fmt.Fprintf(b, "lightwarp_tunnel_up{slot=\"%d\"} %d\n", ss.Index, boolInt(ss.Healthy))
+	}
+	gauge("lightwarp_tunnel_latency_seconds", "Latency of the last health check.")
+	for _, ss := range st.Slots {
+		fmt.Fprintf(b, "lightwarp_tunnel_latency_seconds{slot=\"%d\"} %.3f\n", ss.Index, float64(ss.LatencyMs)/1000)
+	}
+	gauge("lightwarp_tunnel_active_connections", "Open client connections.")
+	for _, ss := range st.Slots {
+		fmt.Fprintf(b, "lightwarp_tunnel_active_connections{slot=\"%d\"} %d\n", ss.Index, ss.ActiveConns)
+	}
+	counter("lightwarp_tunnel_connections_total", "Client connections handled.")
+	for _, ss := range st.Slots {
+		fmt.Fprintf(b, "lightwarp_tunnel_connections_total{slot=\"%d\"} %d\n", ss.Index, ss.TotalConns)
+	}
+	counter("lightwarp_tunnel_rx_bytes_total", "WireGuard bytes received.")
+	for _, ss := range st.Slots {
+		fmt.Fprintf(b, "lightwarp_tunnel_rx_bytes_total{slot=\"%d\"} %d\n", ss.Index, ss.RxBytes)
+	}
+	counter("lightwarp_tunnel_tx_bytes_total", "WireGuard bytes sent.")
+	for _, ss := range st.Slots {
+		fmt.Fprintf(b, "lightwarp_tunnel_tx_bytes_total{slot=\"%d\"} %d\n", ss.Index, ss.TxBytes)
+	}
+	_, _ = w.Write([]byte(b.String()))
+}
+
+func boolInt(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
+}

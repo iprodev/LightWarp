@@ -1,0 +1,16 @@
+# Container defaults: listen on all interfaces inside the container and keep
+# accounts in the /data volume. Publish only the ports you need, bound to
+# 127.0.0.1 on the host, or set auth below. Mount your own file over
+# /etc/lightwarp/config.yaml to change anything (see `lightwarp config`).
+data_dir: /data
+count: 4
+listen: 0.0.0.0
+socks_base_port: 40001
+pool:
+  socks: 0.0.0.0:40000
+  http: 0.0.0.0:41000
+api:
+  listen: 0.0.0.0:9090
+auth:
+  username: ""
+  password: ""

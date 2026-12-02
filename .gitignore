@@ -1,0 +1,9 @@
+/dist/
+/data/
+/lightwarp
+/lightwarp.exe
+/config.yaml
+/fakewarp-bench/
+*.test
+*.out
+*.pb
