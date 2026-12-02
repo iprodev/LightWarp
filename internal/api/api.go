@@ -9,21 +9,33 @@ import (
 	"net"
 	"net/http"
 	"net/http/pprof"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/iprodev/LightWarp/internal/netutil"
 	"github.com/iprodev/LightWarp/internal/pool"
 )
 
+// Backend is what the API serves; *pool.Pool implements it.
+type Backend interface {
+	Status() pool.Status
+	Check(slot int) error
+	Rotate(slot int) error
+	Replace(slot int) error
+}
+
 // Server is the management API.
 type Server struct {
-	Pool  *pool.Pool
+	Pool  Backend
 	Token string
 	Log   *slog.Logger
-	// ProxyHost replaces 0.0.0.0/:: in exported proxy URLs.
-	ProxyHost string
-	Auth      [2]string // username, password for exported URLs
+	// PublicHost replaces 0.0.0.0/:: in exported proxy URLs. When empty, the
+	// host the API was reached at is used if it is not loopback, then the
+	// host's outbound IP address.
+	PublicHost string
+	Auth       [2]string // username, password for exported URLs
 	// Pprof exposes /debug/pprof (behind the token) for memory profiling.
 	Pprof bool
 
@@ -125,17 +137,46 @@ func (s *Server) action(fn func(int) error, needSlot bool) http.HandlerFunc {
 	}
 }
 
-func (s *Server) proxyURL(scheme, addr string) string {
+func isLocalHost(h string) bool {
+	if h == "" || strings.EqualFold(h, "localhost") {
+		return true
+	}
+	ip := net.ParseIP(h)
+	return ip != nil && (ip.IsLoopback() || ip.IsUnspecified())
+}
+
+// exportHost picks the address to put into URLs of proxies that listen on
+// 0.0.0.0/::. Order: ?host=, public_host, the Host the API was called with,
+// the host's outbound IP.
+func (s *Server) exportHost(r *http.Request) string {
+	if h := r.URL.Query().Get("host"); h != "" {
+		return h
+	}
+	if s.PublicHost != "" {
+		return s.PublicHost
+	}
+	if h, _, err := net.SplitHostPort(r.Host); err == nil && !isLocalHost(h) {
+		return h
+	} else if err != nil && !isLocalHost(r.Host) {
+		return r.Host
+	}
+	if ip, err := netutil.OutboundIP(); err == nil {
+		return ip.String()
+	}
+	return ""
+}
+
+func (s *Server) proxyURL(scheme, addr, publicHost string) string {
 	host, port, err := net.SplitHostPort(addr)
 	if err != nil {
 		return ""
 	}
-	if ip := net.ParseIP(host); ip != nil && ip.IsUnspecified() && s.ProxyHost != "" {
-		host = s.ProxyHost
+	if ip := net.ParseIP(host); ip != nil && ip.IsUnspecified() && publicHost != "" {
+		host = publicHost
 	}
 	cred := ""
 	if s.Auth[0] != "" || s.Auth[1] != "" {
-		cred = s.Auth[0] + ":" + s.Auth[1] + "@"
+		cred = url.UserPassword(s.Auth[0], s.Auth[1]).String() + "@"
 	}
 	return scheme + "://" + cred + net.JoinHostPort(host, port)
 }
@@ -147,6 +188,7 @@ func (s *Server) export(w http.ResponseWriter, r *http.Request) {
 	onlyHealthy := q.Get("healthy") == "1" || q.Get("healthy") == "true"
 	typ := q.Get("type")
 	st := s.Pool.Status()
+	pub := s.exportHost(r)
 	type item struct {
 		Slot    int    `json:"slot"`
 		Type    string `json:"type"`
@@ -160,16 +202,16 @@ func (s *Server) export(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		if ss.Socks != "" && typ != "http" {
-			items = append(items, item{ss.Index, "socks5", s.proxyURL("socks5", ss.Socks), ss.Healthy, ss.ExitIP})
+			items = append(items, item{ss.Index, "socks5", s.proxyURL("socks5", ss.Socks, pub), ss.Healthy, ss.ExitIP})
 		}
 		if ss.HTTP != "" && typ != "socks" {
-			items = append(items, item{ss.Index, "http", s.proxyURL("http", ss.HTTP), ss.Healthy, ss.ExitIP})
+			items = append(items, item{ss.Index, "http", s.proxyURL("http", ss.HTTP, pub), ss.Healthy, ss.ExitIP})
 		}
 	}
 	if q.Get("format") == "json" {
 		writeJSON(w, http.StatusOK, map[string]any{
-			"pool_socks": s.proxyURL("socks5", st.PoolSocks),
-			"pool_http":  s.proxyURL("http", st.PoolHTTP),
+			"pool_socks": s.proxyURL("socks5", st.PoolSocks, pub),
+			"pool_http":  s.proxyURL("http", st.PoolHTTP, pub),
 			"proxies":    items,
 		})
 		return
@@ -195,6 +237,13 @@ func (s *Server) metrics(w http.ResponseWriter, _ *http.Request) {
 	fmt.Fprintf(b, "lightwarp_resident_memory_bytes %d\n", st.RSSBytes)
 	gauge("lightwarp_heap_inuse_bytes", "Go heap in use.")
 	fmt.Fprintf(b, "lightwarp_heap_inuse_bytes %d\n", st.HeapBytes)
+
+	counter("lightwarp_failovers_total", "Rotating-port dials moved to another tunnel.")
+	fmt.Fprintf(b, "lightwarp_failovers_total %d\n", st.Failovers)
+	gauge("lightwarp_client_connections", "Client connections being served.")
+	fmt.Fprintf(b, "lightwarp_client_connections %d\n", st.Clients)
+	counter("lightwarp_rejected_connections_total", "Clients refused by proxy.max_conns.")
+	fmt.Fprintf(b, "lightwarp_rejected_connections_total %d\n", st.Rejected)
 
 	gauge("lightwarp_tunnel_up", "1 if the tunnel is healthy.")
 	for _, ss := range st.Slots {

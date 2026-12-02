@@ -18,7 +18,7 @@ const regResponse = `{
   "type": "a",
   "model": "PC",
   "key": "%KEY%",
-  "account": {"id": "acc-1", "account_type": "free", "warp_plus": false, "license": "AAAA-BBBB-CCCC"},
+  "account": {"id": "acc-1", "account_type": "free", "warp_plus": true, "premium_data": 0, "license": "AAAA-BBBB-CCCC"},
   "token": "tok-123",
   "warp_enabled": false,
   "key_type": "curve25519",

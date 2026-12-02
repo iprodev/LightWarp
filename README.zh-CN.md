@@ -20,7 +20,7 @@ LightWarp 把 N 个免费（或 WARP+）Cloudflare WARP 账户变成 N 个 SOCKS
 | 12 | 19 MB | 32 MB | 6.3 MB |
 | 50 | 28 MB | 68 MB | 15 MB  |
 
-其中约 12 MB 是二进制文件自身的代码页。这部分由文件映射、可共享，而且只计算一次，因此每多一条空闲隧道只增加约 **0.3 MB**。流量突发结束后，内存大约在一分钟内回落到空闲水平。
+其中约 12 MB 是二进制文件自身的代码页。这部分由文件映射、可共享，而且只计算一次，因此每多一条空闲隧道只增加约 **0.3 MB**。流量突发结束后，内存大约在一分钟内回落到空闲水平。以上数据来自一台 2 vCPU 的虚拟机；`tunnel.workers`（默认 2）限制了每条隧道的加密 goroutine 数量，因此在多核服务器上每条隧道的开销保持不变。
 
 为什么这么轻：
 
@@ -37,9 +37,11 @@ LightWarp 把 N 个免费（或 WARP+）Cloudflare WARP 账户变成 N 个 SOCKS
 * **自动注册账户**，使用安卓客户端的 TLS 指纹。遵守 Cloudflare 每批约 6 个的注册限制（收到 HTTP 429 后自动退避），可以经由已连通的隧道注册，也能应用 WARP+ 许可证。
 * **导入** WireGuard `.conf`（wgcf、warp-plus、Hiddify 导出的文件，包括 `Reserved =` 行）、`wgcf-account.toml` 或其他 LightWarp 的 `accounts.json`。
 * **健康检查**通过 `/cdn-cgi/trace` 记录出口 IP、机房、国家和延迟。出问题的隧道会先退出轮换，然后原地切换 endpoint，最后替换其免费账户。导入的账户和 WARP+ 账户永远不会被自动丢弃。
+* **轮换端口故障转移**：如果选中的隧道已失效，连接会改用另一条隧道重试；连续失败会立即触发健康检查，而不是等到下一轮。
+* **限制**：空闲连接（包括半关闭的连接）在 `proxy.idle_timeout`（10 分钟）后关闭，`proxy.max_conns`（4096）限制并发客户端数量。
 * **Endpoint 扫描器**：向 WARP 地址段内随机的 IP 和端口发送真实的 WireGuard 握手，并按握手 RTT 排序。也可以在启动时自动运行（`scan_on_start`）。
 * **抗 DPI 选项**：Cloudflare 的 `reserved` 字节、每次握手前可选的“噪声”垃圾包、自定义 endpoint 和端口。
-* 隧道内的 IPv4/IPv6 优先级（设置 `ip_preference: ipv6` 即可通过 WARP IPv6 出口）。
+* 隧道内的 IPv4/IPv6 优先级（设置 `ip_preference: ipv6` 即可通过 WARP IPv6 出口）。在仅有 IPv6 的服务器上会自动使用 WARP 的 IPv6 endpoint。
 * REST API、Prometheus `/metrics`，以及 `status`/`test`/`export`/`rotate`/`replace` 命令。
 * 静态二进制文件覆盖 Linux（amd64、arm64、armv6/7、386、OpenWrt 用的 mips/mipsle softfloat、mips64、riscv64、loong64）、Android/Termux、macOS、Windows 和 FreeBSD，另有多架构 Docker 镜像。
 
@@ -52,6 +54,8 @@ curl -fsSL https://raw.githubusercontent.com/iprodev/LightWarp/main/install.sh |
 ```
 
 可用选项：`--count 12`、`--listen 0.0.0.0`、`--user U --pass P`、`--port 40001`、`--version v0.1.0`、`--uninstall [--purge]`。服务以无特权用户 `lightwarp` 运行，并启用了 systemd 沙箱。配置文件在 `/etc/lightwarp/config.yaml`，账户数据在 `/var/lib/lightwarp`。
+
+服务运行期间也可以安全地执行账户命令（`sudo lightwarp register`、`import`、`license`、`remove`）：修改时账户文件会被加锁并保持原有属主，服务会把新账户作为备用账户使用。
 
 ### Docker
 
@@ -104,7 +108,7 @@ await fetch("https://ifconfig.co", { agent });
 lightwarp run [-c config.yaml] [-n N]    启动代理池
 lightwarp status                         隧道状态、出口 IP、延迟、流量、内存
 lightwarp test                           立即对所有隧道做健康检查
-lightwarp export [list|json]             输出代理地址
+lightwarp export [list|json] [--host IP] 输出代理地址
 lightwarp rotate N | replace N           为隧道 N 更换 endpoint / 账户
 lightwarp register -n 5 [--license KEY]  注册账户
 lightwarp import wgcf-profile.conf ...   导入账户
@@ -122,12 +126,14 @@ lightwarp config > config.yaml           输出带注释的默认配置
 ```yaml
 count: 12
 listen: 0.0.0.0              # 对外开放各隧道端口（务必设置认证！）
+public_host: 203.0.113.10    # "lightwarp export" 显示的地址（默认自动）
 auth: {username: me, password: secret}
 pool: {socks: 0.0.0.0:40000, http: 0.0.0.0:41000, strategy: least_conn}
 tunnel:
   endpoints: ["162.159.192.1:2408", "188.114.97.3:4500"]
   ip_preference: ipv6        # 通过 WARP IPv6 出口
   noise: {count: 5}          # 受限网络
+proxy: {idle_timeout: 10m, max_conns: 4096}
 memory_limit: 64MiB          # 小型 VPS/路由器的内存上限
 ```
 

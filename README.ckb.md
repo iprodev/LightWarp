@@ -26,7 +26,7 @@ LightWarp ژمارەی N ئەکاونتی بێبەرامبەر (یان WARP+) ی
 
 </div>
 
-نزیکەی ١٢ مێگابایت لەو RSS ە پەڕەکانی کۆدی خودی باینەرییەکەن. ئەم پەڕانە پشتیان بە فایل بەستووە، هاوبەشن و تەنها جارێک حیساب دەکرێن، بۆیە هەر تونێلێکی بێکاری زیادە تەنها نزیکەی **٠٫٣ مێگابایت** تێدەچێت. دوای تەقینەوەیەکی ترافیک، بیرگە لە ماوەی نزیکەی یەک خولەکدا دەگەڕێتەوە بۆ ئاستی بێکاری.
+نزیکەی ١٢ مێگابایت لەو RSS ە پەڕەکانی کۆدی خودی باینەرییەکەن. ئەم پەڕانە پشتیان بە فایل بەستووە، هاوبەشن و تەنها جارێک حیساب دەکرێن، بۆیە هەر تونێلێکی بێکاری زیادە تەنها نزیکەی **٠٫٣ مێگابایت** تێدەچێت. دوای تەقینەوەیەکی ترافیک، بیرگە لە ماوەی نزیکەی یەک خولەکدا دەگەڕێتەوە بۆ ئاستی بێکاری. ئەم ژمارانە لەسەر ئامێرێکی مەجازیی ٢ ناوکی وەرگیراون. `tunnel.workers` (بنەڕەت ٢) ژمارەی goroutine ەکانی شفرەکردنی هەر تونێلێک سنووردار دەکات، بۆیە لەسەر سێرڤەرە فرە-ناوکەکانیش تێچووی هەر تونێلێک وەک خۆی دەمێنێتەوە.
 
 بۆچی ئەوەندە سووکە:
 
@@ -43,9 +43,11 @@ LightWarp ژمارەی N ئەکاونتی بێبەرامبەر (یان WARP+) ی
 * **تۆمارکردنی خۆکاری ئەکاونت** بە پەنجەمۆری TLS ی ئەپی ئەندرۆید. سنووری نزیکەی ٦ تۆمارکردنی یەک لە دوای یەکی کلاودفلێر ڕەچاو دەکرێت (چاوەڕوانی دوای HTTP 429). دەتوانێت لە ڕێگەی تونێلێکی کارا تۆمار بکات و کلیلی WARP+ ـیش جێبەجێ دەکات.
 * **هاوردەکردن (import)** ی فایلی `.conf` ی WireGuard (دەرهاویشتەی wgcf، warp-plus و Hiddify، لەگەڵ هێڵی `Reserved =`)، فایلی `wgcf-account.toml` یان `accounts.json` ی LightWarp ێکی تر.
 * **پشکنینی تەندروستی** بە `/cdn-cgi/trace` کە IP ی دەرچوون، داتاسێنتەر، وڵات و دواکەوتن تۆمار دەکات. تونێلی تێکچوو سەرەتا لە خولانەوە دەردەهێنرێت، پاشان endpoint ەکەی لە شوێنی خۆیدا دەگۆڕدرێت، و لە کۆتاییدا ئەکاونتە بێبەرامبەرەکەی جێگۆڕکێ دەکرێت. ئەکاونتە هاوردەکراوەکان و WARP+ هەرگیز بە خۆکاری فڕێ نادرێن.
+* **Failover لەسەر پۆرتە خولاوەکان**: ئەگەر تونێلی هەڵبژێردراو مردوو بێت، پەیوەندییەکە لەسەر تونێلێکی تر دووبارە تاقی دەکرێتەوە، و هەڵە یەک لە دوای یەکەکان لە جیاتی چاوەڕوانی خولی داهاتوو، دەستبەجێ پشکنینی تەندروستی دەست پێدەکەن.
+* **سنوورەکان**: پەیوەندییە بێکارەکان، نیوە-داخراوەکانیش، دوای `proxy.idle_timeout` (١٠ خولەک) دادەخرێن، و `proxy.max_conns` (٤٠٩٦) سنووری ژمارەی کڵاینتە هاوکاتەکانە.
 * **پشکنەری endpoint** کە handshake ێکی ڕاستەقینەی WireGuard بۆ IP و پۆرتی هەڕەمەکی لە مەودای WARP دەنێرێت و ئەنجامەکان بەپێی RTT ڕیز دەکات. دەتوانێت لە کاتی دەستپێکردنیشدا بە خۆکاری کار بکات (`scan_on_start`).
 * **هەڵبژاردنەکانی دژە DPI**: بایتەکانی `reserved` ی کلاودفلێر، پاکەتی «noise» ی ئارەزوومەندانە پێش هەر handshake ێک، و endpoint و پۆرتی دڵخواز.
-* هەڵبژاردنی IPv4 یان IPv6 لەناو تونێلدا (`ip_preference: ipv6` بۆ دەرچوون بە IPv6 ی WARP).
+* هەڵبژاردنی IPv4 یان IPv6 لەناو تونێلدا (`ip_preference: ipv6` بۆ دەرچوون بە IPv6 ی WARP). لەسەر سێرڤەرە تەنها-IPv6 ەکان، endpoint ە IPv6 ەکانی WARP بە خۆکاری بەکاردەهێنرێن.
 * REST API، مەتریکی Prometheus لەسەر `/metrics` و فەرمانەکانی `status`، `test`، `export`، `rotate` و `replace`.
 * باینەری ستاتیک بۆ لینوکس (amd64، arm64، armv6/7، 386، mips/mipsle softfloat بۆ OpenWrt، mips64، riscv64 و loong64)، ئەندرۆید/Termux، macOS، ویندۆز و FreeBSD، لەگەڵ وێنەی Docker ی فرە-ئارکیتێکچەر.
 
@@ -62,6 +64,8 @@ curl -fsSL https://raw.githubusercontent.com/iprodev/LightWarp/main/install.sh |
 </div>
 
 هەڵبژاردنەکان: `--count 12`، `--listen 0.0.0.0`، `--user U --pass P`، `--port 40001`، `--version v0.1.0` و `--uninstall [--purge]`. خزمەتگوزارییەکە بە بەکارهێنەری بێ‌دەسەڵاتی `lightwarp` و لەگەڵ سنووردارکردنەکانی ئاسایشی systemd کار دەکات. ڕێکخستنەکان لە `/etc/lightwarp/config.yaml` و ئەکاونتەکان لە `/var/lib/lightwarp` پاشەکەوت دەکرێن.
+
+فەرمانەکانی ئەکاونت (`sudo lightwarp register`، `import`، `license` و `remove`) کاتێک خزمەتگوزارییەکە کار دەکات سەلامەتن: فایلی ئەکاونتەکان لە کاتی گۆڕانکاریدا قفڵ دەکرێت و خاوەنەکەی دەپارێزرێت، و خزمەتگوزارییەکە ئەکاونتە نوێیەکان وەک یەدەگ وەردەگرێت.
 
 ### Docker
 
@@ -122,7 +126,7 @@ requests.get("https://api.example.com", proxies={"http": p, "https": p})
 lightwarp run [-c config.yaml] [-n N]    start the pool
 lightwarp status                         tunnels, exit IPs, latency, traffic, RAM
 lightwarp test                           health-check every tunnel now
-lightwarp export [list|json]             proxy URLs
+lightwarp export [list|json] [--host IP] proxy URLs
 lightwarp rotate N | replace N           new endpoint / new account for tunnel N
 lightwarp register -n 5 [--license KEY]  register accounts
 lightwarp import wgcf-profile.conf ...   import accounts
@@ -144,12 +148,14 @@ lightwarp config > config.yaml           commented default configuration
 ```yaml
 count: 12
 listen: 0.0.0.0              # expose per-tunnel ports (set auth!)
+public_host: 203.0.113.10    # address "lightwarp export" prints (default: auto)
 auth: {username: me, password: secret}
 pool: {socks: 0.0.0.0:40000, http: 0.0.0.0:41000, strategy: least_conn}
 tunnel:
   endpoints: ["162.159.192.1:2408", "188.114.97.3:4500"]
   ip_preference: ipv6        # leave through WARP IPv6
   noise: {count: 5}          # filtered networks
+proxy: {idle_timeout: 10m, max_conns: 4096}
 memory_limit: 64MiB          # RAM cap for small VPSes/routers
 ```
 

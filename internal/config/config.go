@@ -70,10 +70,12 @@ func FormatSize(n int64) string {
 
 // Config is the whole file.
 type Config struct {
-	DataDir  string `yaml:"data_dir"`
-	Count    int    `yaml:"count"`
-	Listen   string `yaml:"listen"`
-	LogLevel string `yaml:"log_level"`
+	DataDir string `yaml:"data_dir"`
+	Count   int    `yaml:"count"`
+	Listen  string `yaml:"listen"`
+	// PublicHost is used in exported proxy URLs when listening on 0.0.0.0.
+	PublicHost string `yaml:"public_host"`
+	LogLevel   string `yaml:"log_level"`
 	// MemoryLimit is a soft limit for the Go runtime (GOMEMLIMIT). 0 = auto.
 	MemoryLimit Size `yaml:"memory_limit"`
 	// MemoryTrim returns unused heap to the OS this often (0 = Go default).
@@ -85,6 +87,7 @@ type Config struct {
 	HTTPBasePort  int `yaml:"http_base_port"`
 
 	Pool   PoolConfig   `yaml:"pool"`
+	Proxy  ProxyConfig  `yaml:"proxy"`
 	Auth   AuthConfig   `yaml:"auth"`
 	API    APIConfig    `yaml:"api"`
 	Warp   WarpConfig   `yaml:"warp"`
@@ -96,6 +99,11 @@ type PoolConfig struct {
 	Socks    string `yaml:"socks"`
 	HTTP     string `yaml:"http"`
 	Strategy string `yaml:"strategy"`
+}
+
+type ProxyConfig struct {
+	IdleTimeout time.Duration `yaml:"idle_timeout"`
+	MaxConns    int           `yaml:"max_conns"`
 }
 
 type AuthConfig struct {
@@ -134,6 +142,7 @@ type TunnelConfig struct {
 	IPPreference string        `yaml:"ip_preference"`
 	Reserved     bool          `yaml:"reserved"`
 	TCPBufferMax Size          `yaml:"tcp_buffer_max"`
+	Workers      int           `yaml:"workers"`
 	Noise        NoiseConfig   `yaml:"noise"`
 }
 
@@ -157,6 +166,7 @@ func Default() *Config {
 		SocksBasePort: 40001,
 		HTTPBasePort:  0,
 		Pool:          PoolConfig{Socks: "127.0.0.1:40000", HTTP: "127.0.0.1:41000", Strategy: "round_robin"},
+		Proxy:         ProxyConfig{IdleTimeout: 10 * time.Minute, MaxConns: 4096},
 		API:           APIConfig{Listen: "127.0.0.1:9090"},
 		Warp: WarpConfig{
 			AutoRegister:  true,
@@ -171,6 +181,7 @@ func Default() *Config {
 			IPPreference: "auto",
 			Reserved:     true,
 			TCPBufferMax: 4 << 20,
+			Workers:      2,
 			Noise:        NoiseConfig{MinSize: 10, MaxSize: 40, Delay: time.Millisecond},
 		},
 		Health: HealthConfig{
@@ -243,6 +254,12 @@ func (c *Config) Validate() error {
 	if c.Tunnel.MTU < 576 || c.Tunnel.MTU > 1500 {
 		return fmt.Errorf("tunnel.mtu must be between 576 and 1500 (got %d)", c.Tunnel.MTU)
 	}
+	if c.Proxy.IdleTimeout < 0 || c.Proxy.MaxConns < 0 {
+		return errors.New("proxy.idle_timeout and proxy.max_conns must not be negative")
+	}
+	if c.Tunnel.Workers < 0 || c.Tunnel.Workers > 256 {
+		return errors.New("tunnel.workers must be between 0 (all cores) and 256")
+	}
 	if c.Tunnel.Noise.Count < 0 || c.Tunnel.Noise.Count > 50 {
 		return errors.New("tunnel.noise.count must be between 0 and 50")
 	}
@@ -288,6 +305,7 @@ const Sample = `# LightWarp configuration. Every key is optional; these are the 
 data_dir: ./data          # accounts.json lives here
 count: 4                  # number of WARP tunnels (one account each)
 listen: 127.0.0.1         # IP for the per-account proxies; 0.0.0.0 to expose (set auth!)
+public_host: ""           # host/IP shown by "lightwarp export" for 0.0.0.0 listeners ("" = auto)
 log_level: info           # debug | info | warn | error
 memory_limit: 0           # soft RAM limit for the Go runtime, e.g. 64MiB (0 = none)
 memory_trim: 30s          # hand unused memory back to the OS this often (0 = Go default)
@@ -300,6 +318,10 @@ pool:                     # shared ports that spread connections over all health
   socks: 127.0.0.1:40000  # "" disables
   http: 127.0.0.1:41000   # "" disables
   strategy: round_robin   # round_robin | random | least_conn | sticky (same client IP -> same tunnel)
+
+proxy:
+  idle_timeout: 10m       # close connections without traffic for this long (0 = never)
+  max_conns: 4096         # concurrent client connections over all ports (0 = unlimited)
 
 auth:                     # applies to every SOCKS5/HTTP port; empty = no auth
   username: ""
@@ -327,6 +349,7 @@ tunnel:
   ip_preference: auto     # auto (IPv4 first) | ipv4 | ipv6 (IPv6 first) | ipv6-only
   reserved: true          # send Cloudflare's client_id bytes
   tcp_buffer_max: 4MiB    # per-connection TCP buffer cap (lower = less RAM, less throughput)
+  workers: 2              # crypto goroutines per tunnel (0 = one per CPU core)
   noise:                  # junk UDP packets before each handshake (helps against some DPI)
     count: 0              # 0 = off; try 5-10 on filtered networks
     min_size: 10

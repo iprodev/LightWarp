@@ -6,14 +6,41 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"sync"
+	"time"
 )
 
 // Store persists accounts as a JSON file (0600) inside the data directory.
+//
+// The file is shared between the running service and CLI commands such as
+// `lightwarp register` or `lightwarp import`, possibly run as root. Every
+// change therefore happens under an exclusive file lock as read-modify-write
+// on the latest file content (no lost updates), the file keeps the owner of
+// the data directory (so `sudo lightwarp ...` cannot lock the service out),
+// and readers pick up changes made by other processes.
 type Store struct {
-	path string
-	mu   sync.Mutex
-	list []*Account
+	dir   string
+	path  string
+	lock  string
+	mu    sync.Mutex
+	list  []*Account
+	stamp fileStamp
+}
+
+// fileStamp identifies one version of the file. Every write is a rename of
+// a new file, so the inode changes even when size and mtime collide.
+type fileStamp struct {
+	fi   os.FileInfo
+	mod  time.Time
+	size int64
+}
+
+func (a fileStamp) same(b fileStamp) bool {
+	if a.fi == nil || b.fi == nil {
+		return a.fi == nil && b.fi == nil
+	}
+	return os.SameFile(a.fi, b.fi) && a.mod.Equal(b.mod) && a.size == b.size
 }
 
 type storeFile struct {
@@ -26,29 +53,67 @@ func OpenStore(dir string) (*Store, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
 	}
-	s := &Store{path: filepath.Join(dir, "accounts.json")}
-	b, err := os.ReadFile(s.path)
-	if errors.Is(err, os.ErrNotExist) {
-		return s, nil
+	s := &Store{
+		dir:  dir,
+		path: filepath.Join(dir, "accounts.json"),
+		lock: filepath.Join(dir, ".accounts.lock"),
 	}
-	if err != nil {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.loadLocked(); err != nil {
 		return nil, err
 	}
-	var f storeFile
-	if err := json.Unmarshal(b, &f); err != nil {
-		return nil, fmt.Errorf("%s: %w", s.path, err)
-	}
-	s.list = f.Accounts
 	return s, nil
 }
 
 // Path returns the backing file.
 func (s *Store) Path() string { return s.path }
 
-// All returns a snapshot of all stored accounts.
+func stampOf(fi os.FileInfo) fileStamp { return fileStamp{fi: fi, mod: fi.ModTime(), size: fi.Size()} }
+
+// loadLocked (re)reads the file. Caller holds s.mu.
+func (s *Store) loadLocked() error {
+	b, err := os.ReadFile(s.path)
+	if errors.Is(err, os.ErrNotExist) {
+		s.list, s.stamp = nil, fileStamp{}
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	var f storeFile
+	if err := json.Unmarshal(b, &f); err != nil {
+		return fmt.Errorf("%s: %w", s.path, err)
+	}
+	for _, a := range f.Accounts {
+		a.normalize()
+	}
+	s.list = f.Accounts
+	if fi, err := os.Stat(s.path); err == nil {
+		s.stamp = stampOf(fi)
+	}
+	return nil
+}
+
+// refreshLocked reloads when another process changed the file.
+func (s *Store) refreshLocked() {
+	fi, err := os.Stat(s.path)
+	switch {
+	case errors.Is(err, os.ErrNotExist):
+		if s.stamp.fi != nil {
+			s.list, s.stamp = nil, fileStamp{}
+		}
+	case err == nil && !stampOf(fi).same(s.stamp):
+		_ = s.loadLocked() // keep the last good list if the file is unreadable
+	}
+}
+
+// All returns a snapshot of all stored accounts, including changes made by
+// other processes since the last call.
 func (s *Store) All() []*Account {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.refreshLocked()
 	out := make([]*Account, len(s.list))
 	copy(out, s.list)
 	return out
@@ -65,82 +130,135 @@ func (s *Store) Active() []*Account {
 	return out
 }
 
-// Add appends accounts and saves. Accounts whose private key already exists
-// are updated in place instead of duplicated.
-func (s *Store) Add(accs ...*Account) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	for _, a := range accs {
-		replaced := false
-		for i, old := range s.list {
-			if old.PrivateKey == a.PrivateKey {
-				s.list[i] = a
-				replaced = true
-				break
-			}
-		}
-		if !replaced {
-			s.list = append(s.list, a)
+// Lookup returns the current stored version of the account with this key.
+func (s *Store) Lookup(key Key) *Account {
+	for _, a := range s.All() {
+		if a.PrivateKey == key {
+			return a
 		}
 	}
-	return s.saveLocked()
+	return nil
 }
 
-// Remove deletes an account (matched by private key) and saves.
-func (s *Store) Remove(a *Account) error {
+// mutate applies fn to the freshest file content under the file lock and
+// writes the result.
+func (s *Store) mutate(fn func(list []*Account) []*Account) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	for i, old := range s.list {
-		if old.PrivateKey == a.PrivateKey {
-			s.list = append(s.list[:i], s.list[i+1:]...)
-			break
+	unlock, err := lockFile(s.lock, s.dir)
+	if err != nil {
+		return fmt.Errorf("lock %s: %w", s.lock, err)
+	}
+	defer unlock()
+	if err := s.loadLocked(); err != nil {
+		return err
+	}
+	list := fn(s.list)
+	if err := s.writeLocked(list); err != nil {
+		return err
+	}
+	s.list = list
+	return nil
+}
+
+func indexOf(list []*Account, key Key) int {
+	for i, a := range list {
+		if a.PrivateKey == key {
+			return i
 		}
 	}
-	return s.saveLocked()
+	return -1
+}
+
+// Add appends accounts. Accounts whose private key already exists are
+// updated in place instead of duplicated.
+func (s *Store) Add(accs ...*Account) error {
+	return s.mutate(func(list []*Account) []*Account {
+		for _, a := range accs {
+			if i := indexOf(list, a.PrivateKey); i >= 0 {
+				list[i] = a
+			} else {
+				list = append(list, a)
+			}
+		}
+		return list
+	})
+}
+
+// Update stores changed fields of an existing account (or adds it).
+func (s *Store) Update(a *Account) error { return s.Add(a) }
+
+// Remove deletes an account (matched by private key).
+func (s *Store) Remove(a *Account) error {
+	return s.mutate(func(list []*Account) []*Account {
+		if i := indexOf(list, a.PrivateKey); i >= 0 {
+			list = append(list[:i], list[i+1:]...)
+		}
+		return list
+	})
 }
 
 // Replace swaps old for repl at the same position (keeps the slot order
-// stable across restarts) and saves.
+// stable across restarts).
 func (s *Store) Replace(old, repl *Account) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	for i, a := range s.list {
-		if a.PrivateKey == old.PrivateKey {
-			// Drop repl if it is already listed elsewhere (e.g. a spare).
-			for j, b := range s.list {
-				if j != i && b.PrivateKey == repl.PrivateKey {
-					s.list = append(s.list[:j], s.list[j+1:]...)
-					if j < i {
-						i--
-					}
-					break
-				}
+	return s.mutate(func(list []*Account) []*Account {
+		i := indexOf(list, old.PrivateKey)
+		if i < 0 {
+			if j := indexOf(list, repl.PrivateKey); j >= 0 {
+				list[j] = repl
+				return list
 			}
-			s.list[i] = repl
-			return s.saveLocked()
+			return append(list, repl)
 		}
-	}
-	s.list = append(s.list, repl)
-	return s.saveLocked()
+		// Drop repl if it is already listed elsewhere (e.g. a spare).
+		if j := indexOf(list, repl.PrivateKey); j >= 0 && j != i {
+			list = append(list[:j], list[j+1:]...)
+			if j < i {
+				i--
+			}
+		}
+		list[i] = repl
+		return list
+	})
 }
 
-// Save writes the current state (after in-place edits of *Account values).
-func (s *Store) Save() error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.saveLocked()
-}
-
-func (s *Store) saveLocked() error {
-	b, err := json.MarshalIndent(storeFile{Version: 1, Accounts: s.list}, "", "  ")
+// writeLocked writes atomically (temp file + fsync + rename) and keeps the
+// ownership of the existing file or, for a new file, of the data directory.
+func (s *Store) writeLocked(list []*Account) error {
+	b, err := json.MarshalIndent(storeFile{Version: 1, Accounts: list}, "", "  ")
 	if err != nil {
 		return err
 	}
-	tmp := s.path + ".tmp"
-	if err := os.WriteFile(tmp, b, 0o600); err != nil {
+	tmp := s.path + ".tmp-" + strconv.Itoa(os.Getpid())
+	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
+	if err != nil {
 		return err
 	}
-	return os.Rename(tmp, s.path)
+	_, err = f.Write(b)
+	if err == nil {
+		err = f.Sync()
+	}
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		os.Remove(tmp)
+		return err
+	}
+	ref := s.path
+	if _, err := os.Stat(ref); err != nil {
+		ref = s.dir
+	}
+	matchOwner(tmp, ref)
+	if err := os.Rename(tmp, s.path); err != nil {
+		os.Remove(tmp)
+		return err
+	}
+	syncDir(s.dir)
+	if fi, err := os.Stat(s.path); err == nil {
+		s.stamp = stampOf(fi)
+	}
+	return nil
 }
 
 // Find resolves "3" (1-based index), a device id or an id prefix.

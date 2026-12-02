@@ -25,7 +25,8 @@ type Account struct {
 	ClientID    string    `json:"client_id,omitempty"` // base64, its 3 bytes go into the "reserved" header field
 	AddressV4   string    `json:"address_v4"`          // tunnel IPv4, e.g. 172.16.0.2
 	AddressV6   string    `json:"address_v6,omitempty"`
-	Endpoint    string    `json:"endpoint,omitempty"` // preferred endpoint from Cloudflare or the imported file
+	Endpoint    string    `json:"endpoint,omitempty"`    // preferred endpoint from Cloudflare or the imported file
+	EndpointV6  string    `json:"endpoint_v6,omitempty"` // IPv6 endpoint from Cloudflare (used on IPv6-only hosts)
 	AccountType string    `json:"account_type,omitempty"`
 	License     string    `json:"license,omitempty"`
 	WarpPlus    bool      `json:"warp_plus,omitempty"`
@@ -85,8 +86,26 @@ func (a *Account) Short() string {
 }
 
 // CanReplace reports whether LightWarp may throw this account away and
-// register a fresh one when it keeps failing. Imported and WARP+ accounts are
-// never discarded automatically.
+// register a fresh one when it keeps failing. Only free accounts it
+// registered itself qualify; imported, WARP+ and team accounts never do.
 func (a *Account) CanReplace() bool {
-	return a.Source == "registered" && !a.WarpPlus
+	return a.Source == "registered" && !a.WarpPlus && (a.AccountType == "" || a.AccountType == "free")
+}
+
+// IsPlus tells WARP+ apart from free accounts. The API's "warp_plus" field
+// cannot be used: Cloudflare sets it to true on every new free account.
+func IsPlus(accountType string, premiumData int64) bool {
+	switch accountType {
+	case "limited", "unlimited":
+		return true
+	}
+	return premiumData > 0
+}
+
+// normalize repairs data written by v0.1.0, which trusted "warp_plus" and
+// marked every free account as WARP+.
+func (a *Account) normalize() {
+	if a.AccountType == "free" {
+		a.WarpPlus = false
+	}
 }

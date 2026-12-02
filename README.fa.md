@@ -26,7 +26,7 @@ LightWarp تعداد N اکانت رایگان (یا WARP+) کلادفلر را 
 
 </div>
 
-حدود ۱۲ مگابایت از این RSS صفحه‌های کد خود باینری است. این صفحه‌ها file-backed و اشتراکی‌اند و فقط یک بار حساب می‌شوند، پس هر تونل بیکار اضافه فقط حدود **۰٫۳ مگابایت** خرج دارد. بعد از یک انفجار ترافیک، رم در حدود یک دقیقه به سطح حالت بیکار برمی‌گردد.
+حدود ۱۲ مگابایت از این RSS صفحه‌های کد خود باینری است. این صفحه‌ها file-backed و اشتراکی‌اند و فقط یک بار حساب می‌شوند، پس هر تونل بیکار اضافه فقط حدود **۰٫۳ مگابایت** خرج دارد. بعد از یک انفجار ترافیک، رم در حدود یک دقیقه به سطح حالت بیکار برمی‌گردد. این اعداد روی یک ماشین مجازی ۲ هسته‌ای گرفته شده‌اند. `tunnel.workers` (پیش‌فرض ۲) تعداد goroutineهای رمزنگاری هر تونل را محدود می‌کند، پس روی سرورهای پرهسته هم هزینه‌ی هر تونل همین‌قدر می‌ماند.
 
 چرا این‌قدر سبک است:
 
@@ -43,9 +43,11 @@ LightWarp تعداد N اکانت رایگان (یا WARP+) کلادفلر را 
 * **ثبت خودکار اکانت** با اثر انگشت TLS اپ اندروید. محدودیت حدود ۶ ثبت‌نام پشت‌سرهم کلادفلر رعایت می‌شود (منتظر ماندن بعد از HTTP 429). می‌تواند از داخل یک تونل سالم ثبت‌نام کند و کلید WARP+ را هم اعمال می‌کند.
 * **ایمپورت** فایل `.conf` وایرگارد (خروجی wgcf، warp-plus و Hiddify، همراه خط `Reserved =`)، فایل `wgcf-account.toml` یا `accounts.json` یک LightWarp دیگر.
 * **Health check** با `/cdn-cgi/trace` که IP خروجی، دیتاسنتر، کشور و تأخیر را ثبت می‌کند. تونل خراب اول از چرخش بیرون می‌رود، بعد endpointش درجا عوض می‌شود، و در آخر اکانت رایگانش جایگزین می‌شود. اکانت‌های ایمپورتی و WARP+ هیچ‌وقت خودکار دور ریخته نمی‌شوند.
+* **Failover روی پورت‌های چرخشی**: اگر تونلِ انتخاب‌شده مرده باشد، اتصال روی تونل دیگری دوباره امتحان می‌شود، و خطاهای پشت‌سرهم به‌جای صبر تا دور بعد، فوراً یک health check راه می‌اندازند.
+* **محدودیت‌ها**: اتصال‌های بیکار، از جمله نیمه‌بسته‌ها، بعد از `proxy.idle_timeout` (۱۰ دقیقه) بسته می‌شوند، و `proxy.max_conns` (۴۰۹۶) سقف تعداد کلاینت‌های هم‌زمان است.
 * **اسکنر endpoint** که به IP و پورت‌های تصادفی در رنج‌های WARP یک handshake واقعی WireGuard می‌فرستد و نتیجه‌ها را بر اساس RTT مرتب می‌کند. می‌تواند هنگام شروع هم خودکار اجرا شود (`scan_on_start`).
 * **گزینه‌های ضد DPI**: بایت‌های `reserved` کلادفلر، بسته‌های «نویز» اختیاری قبل از هر handshake، و endpoint و پورت دلخواه.
-* انتخاب IPv4 یا IPv6 داخل تونل (`ip_preference: ipv6` برای خروج با IPv6 وارپ).
+* انتخاب IPv4 یا IPv6 داخل تونل (`ip_preference: ipv6` برای خروج با IPv6 وارپ). روی سرورهای فقط-IPv6، endpointهای IPv6 وارپ خودکار استفاده می‌شوند.
 * REST API، متریک Prometheus روی `/metrics` و دستورهای `status`، `test`، `export`، `rotate` و `replace`.
 * باینری استاتیک برای لینوکس (amd64، arm64، armv6/7، 386، mips/mipsle softfloat برای OpenWrt، mips64، riscv64 و loong64)، اندروید/Termux، مک، ویندوز و FreeBSD، به‌همراه ایمیج Docker چندمعماری.
 
@@ -62,6 +64,8 @@ curl -fsSL https://raw.githubusercontent.com/iprodev/LightWarp/main/install.sh |
 </div>
 
 گزینه‌ها: `--count 12`، `--listen 0.0.0.0`، `--user U --pass P`، `--port 40001`، `--version v0.1.0` و `--uninstall [--purge]`. سرویس با کاربر بدون دسترسی `lightwarp` و با محدودیت‌های امنیتی systemd اجرا می‌شود. کانفیگ در `/etc/lightwarp/config.yaml` و اکانت‌ها در `/var/lib/lightwarp` ذخیره می‌شوند.
+
+دستورهای اکانت (`sudo lightwarp register`، `import`، `license` و `remove`) وقتی سرویس روشن است هم امن‌اند: فایل اکانت‌ها هنگام تغییر قفل می‌شود و مالکش حفظ می‌شود، و سرویس اکانت‌های جدید را به‌عنوان یدکی برمی‌دارد.
 
 ### Docker
 
@@ -122,7 +126,7 @@ requests.get("https://api.example.com", proxies={"http": p, "https": p})
 lightwarp run [-c config.yaml] [-n N]    اجرای استخر
 lightwarp status                         وضعیت تونل‌ها، IP خروجی، تأخیر، ترافیک، رم
 lightwarp test                           health check همه‌ی تونل‌ها همین حالا
-lightwarp export [list|json]             لیست آدرس پروکسی‌ها
+lightwarp export [list|json] [--host IP] لیست آدرس پروکسی‌ها
 lightwarp rotate N | replace N           endpoint یا اکانت جدید برای تونل N
 lightwarp register -n 5 [--license KEY]  ثبت اکانت
 lightwarp import wgcf-profile.conf ...   ایمپورت اکانت
@@ -144,12 +148,14 @@ lightwarp config > config.yaml           کانفیگ پیش‌فرض با تو�
 ```yaml
 count: 12
 listen: 0.0.0.0              # باز کردن پورت‌ها برای بیرون (حتماً auth بگذارید!)
+public_host: 203.0.113.10    # آدرسی که "lightwarp export" نشان می‌دهد (پیش‌فرض: خودکار)
 auth: {username: me, password: secret}
 pool: {socks: 0.0.0.0:40000, http: 0.0.0.0:41000, strategy: least_conn}
 tunnel:
   endpoints: ["162.159.192.1:2408", "188.114.97.3:4500"]
   ip_preference: ipv6        # خروج با IPv6 وارپ
   noise: {count: 5}          # برای شبکه‌های فیلترشده
+proxy: {idle_timeout: 10m, max_conns: 4096}
 memory_limit: 64MiB          # سقف رم برای VPS یا روتر کوچک
 ```
 

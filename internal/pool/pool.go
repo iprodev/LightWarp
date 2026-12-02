@@ -37,6 +37,15 @@ var FallbackEndpoints = []string{
 	"188.114.99.30:2408",
 }
 
+// FallbackEndpointsV6 are the IPv6 counterparts, tried first on hosts that
+// have no IPv4 connectivity.
+var FallbackEndpointsV6 = []string{
+	"[2606:4700:d0::a29f:c001]:2408",
+	"[2606:4700:d0::a29f:c005]:4500",
+	"[2606:4700:d1::a29f:c001]:500",
+	"[2606:4700:d1::a29f:c00a]:1701",
+}
+
 // Pool owns the slots, their tunnels and the listeners.
 type Pool struct {
 	cfg   *config.Config
@@ -45,13 +54,20 @@ type Pool struct {
 
 	slots     []*Slot
 	endpoints []netip.AddrPort
-	pref      wg.IPPreference
-	dns       []netip.Addr
+	// Which address families the host can reach the Internet with.
+	hostV4, hostV6 bool
+	pref           wg.IPPreference
+	dns            []netip.Addr
 
 	rr        atomic.Uint64
-	regMu     sync.Mutex
-	listeners []net.Listener
-	started   time.Time
+	failovers atomic.Uint64
+	limits    proxy.Limits
+	// failoverAfter bounds the first dial attempt on the rotating ports
+	// when another tunnel could take over.
+	failoverAfter time.Duration
+	regMu         sync.Mutex
+	listeners     []net.Listener
+	started       time.Time
 
 	ctx    context.Context
 	cancel context.CancelFunc
@@ -66,6 +82,13 @@ func New(cfg *config.Config, store *warp.Store, endpoints []netip.AddrPort, log 
 		return nil, err
 	}
 	p := &Pool{cfg: cfg, store: store, log: log, endpoints: endpoints, pref: pref}
+	p.hostV4, p.hostV6 = netutil.HostFamilies()
+	if !p.hostV4 && !p.hostV6 {
+		p.hostV4 = true // unknown (no route yet): keep the IPv4 default
+	}
+	wg.SetMaxWorkers(cfg.Tunnel.Workers)
+	p.limits = proxy.Limits{IdleTimeout: cfg.Proxy.IdleTimeout, Conns: proxy.NewConnLimiter(cfg.Proxy.MaxConns)}
+	p.failoverAfter = 8 * time.Second
 	for _, s := range cfg.Tunnel.DNS {
 		p.dns = append(p.dns, netip.MustParseAddr(s))
 	}
@@ -80,6 +103,7 @@ func New(cfg *config.Config, store *warp.Store, endpoints []netip.AddrPort, log 
 		if len(endpoints) > 1 {
 			s.endpointIdx = i - 1 // spread tunnels over the configured/scanned endpoints
 		}
+		s.onSuspect = func() { p.suspect(s) }
 		p.slots = append(p.slots, s)
 	}
 	return p, nil
@@ -108,26 +132,26 @@ func (p *Pool) Start(ctx context.Context) error {
 	for _, s := range p.slots {
 		pick := p.slotPicker(s)
 		if s.SocksAddr != "" {
-			if err := listen(s.SocksAddr, &proxy.SOCKS5{Pick: pick, Auth: auth, Log: p.log}); err != nil {
+			if err := listen(s.SocksAddr, &proxy.SOCKS5{Pick: pick, Auth: auth, Log: p.log, Limits: p.limits}); err != nil {
 				p.Close()
 				return fmt.Errorf("slot %d: %w", s.Index, err)
 			}
 		}
 		if s.HTTPAddr != "" {
-			if err := listen(s.HTTPAddr, &proxy.HTTP{Pick: pick, Auth: auth, Log: p.log}); err != nil {
+			if err := listen(s.HTTPAddr, &proxy.HTTP{Pick: pick, Auth: auth, Log: p.log, Limits: p.limits}); err != nil {
 				p.Close()
 				return fmt.Errorf("slot %d: %w", s.Index, err)
 			}
 		}
 	}
 	if a := p.cfg.Pool.Socks; a != "" {
-		if err := listen(a, &proxy.SOCKS5{Pick: p.poolPicker, Auth: auth, Log: p.log}); err != nil {
+		if err := listen(a, &proxy.SOCKS5{Pick: p.poolPicker, Auth: auth, Log: p.log, Limits: p.limits}); err != nil {
 			p.Close()
 			return fmt.Errorf("pool socks: %w", err)
 		}
 	}
 	if a := p.cfg.Pool.HTTP; a != "" {
-		if err := listen(a, &proxy.HTTP{Pick: p.poolPicker, Auth: auth, Log: p.log}); err != nil {
+		if err := listen(a, &proxy.HTTP{Pick: p.poolPicker, Auth: auth, Log: p.log, Limits: p.limits}); err != nil {
 			p.Close()
 			return fmt.Errorf("pool http: %w", err)
 		}
@@ -188,6 +212,10 @@ func (p *Pool) Close() {
 
 // --- tunnels -----------------------------------------------------------------
 
+// v6First reports whether IPv6 endpoints should be tried first: the host
+// has IPv6 but no IPv4 connectivity.
+func (p *Pool) v6First() bool { return p.hostV6 && !p.hostV4 }
+
 func (p *Pool) candidateEndpoints(a *warp.Account) []string {
 	if len(p.endpoints) > 0 {
 		out := make([]string, len(p.endpoints))
@@ -196,12 +224,26 @@ func (p *Pool) candidateEndpoints(a *warp.Account) []string {
 		}
 		return out
 	}
-	var out []string
-	if a != nil && a.Endpoint != "" {
-		out = append(out, a.Endpoint)
+	var v4, v6 []string
+	if a != nil {
+		if a.Endpoint != "" {
+			v4 = append(v4, a.Endpoint)
+		}
+		if a.EndpointV6 != "" {
+			v6 = append(v6, a.EndpointV6)
+		}
 	}
-	for _, e := range FallbackEndpoints {
-		if len(out) == 0 || out[0] != e {
+	v4 = append(v4, FallbackEndpoints...)
+	v6 = append(v6, FallbackEndpointsV6...)
+	all := append(v4, v6...)
+	if p.v6First() {
+		all = append(v6, v4...)
+	}
+	out := make([]string, 0, len(all))
+	seen := map[string]bool{}
+	for _, e := range all {
+		if !seen[e] {
+			seen[e] = true
 			out = append(out, e)
 		}
 	}
@@ -217,7 +259,7 @@ func (p *Pool) resolveEndpoint(s *Slot, a *warp.Account) (netip.AddrPort, error)
 	defer cancel()
 	var lastErr error
 	for i := 0; i < len(cands); i++ {
-		ep, err := netutil.ResolveAddrPort(ctx, cands[(idx+i)%len(cands)], false)
+		ep, err := netutil.ResolveAddrPort(ctx, cands[(idx+i)%len(cands)], p.v6First())
 		if err == nil {
 			return ep, nil
 		}
@@ -417,27 +459,138 @@ func (p *Pool) slotPicker(s *Slot) proxy.Picker {
 }
 
 func (p *Pool) poolPicker(client net.Addr) (proxy.Dialer, func(), error) {
-	s := p.pick(client)
+	s := p.pick(client, nil)
 	if s == nil {
 		return nil, nil, proxy.ErrNoEgress
 	}
-	return s, s.acquire(), nil
+	d := &poolDialer{p: p, client: client, cur: s, rel: s.acquire(), tried: []*Slot{s}}
+	return d, d.release, nil
 }
 
-func (p *Pool) pick(client net.Addr) *Slot {
-	cands := make([]*Slot, 0, len(p.slots))
-	for _, s := range p.slots {
-		if s.Healthy() {
-			cands = append(cands, s)
+// suspect runs a health check right away after repeated dial failures.
+func (p *Pool) suspect(s *Slot) {
+	if p.ctx == nil || p.ctx.Err() != nil {
+		return
+	}
+	p.log.Debug("repeated dial failures, checking tunnel now", "slot", s.Index)
+	p.wg.Add(1)
+	go func() { defer p.wg.Done(); p.checkSlot(s) }()
+}
+
+// poolDialer serves one client of a rotating port. When a dial fails in a
+// way that points at the tunnel, it moves the client to another tunnel
+// instead of returning the error.
+type poolDialer struct {
+	p      *Pool
+	client net.Addr
+	mu     sync.Mutex
+	cur    *Slot
+	rel    func()
+	tried  []*Slot
+}
+
+const maxDialAttempts = 3
+
+func (d *poolDialer) slot() *Slot {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.cur
+}
+
+func (d *poolDialer) release() {
+	d.mu.Lock()
+	r := d.rel
+	d.rel = nil
+	d.mu.Unlock()
+	if r != nil {
+		r()
+	}
+}
+
+func (d *poolDialer) switchSlot() *Slot {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	next := d.p.pick(d.client, d.tried)
+	if next == nil {
+		return nil
+	}
+	if d.rel != nil {
+		d.rel()
+	}
+	d.cur, d.rel = next, next.acquire()
+	d.tried = append(d.tried, next)
+	d.p.failovers.Add(1)
+	return next
+}
+
+func (d *poolDialer) DialContext(ctx context.Context, network, address string) (net.Conn, error) {
+	var lastErr error
+	for attempt := 0; attempt < maxDialAttempts; attempt++ {
+		s := d.slot()
+		if attempt > 0 {
+			if s = d.switchSlot(); s == nil {
+				break
+			}
+			d.p.log.Debug("failing over", "to_slot", s.Index, "target", address, "err", lastErr)
+		}
+		actx, cancel := ctx, context.CancelFunc(func() {})
+		d.mu.Lock()
+		alternative := len(d.p.candidates(d.tried)) > 0
+		d.mu.Unlock()
+		if alternative && d.p.failoverAfter > 0 {
+			actx, cancel = context.WithTimeout(ctx, d.p.failoverAfter)
+		}
+		c, err := s.DialContext(actx, network, address)
+		cancel()
+		if err == nil {
+			return c, nil
+		}
+		lastErr = err
+		if ctx.Err() != nil || !tunnelSuspect(err) {
+			return nil, err
 		}
 	}
-	if len(cands) == 0 { // nothing verified yet: best effort
-		for _, s := range p.slots {
-			if s.usable() {
-				cands = append(cands, s)
+	return nil, lastErr
+}
+
+func (d *poolDialer) LookupHost(ctx context.Context, host string) ([]netip.Addr, error) {
+	return d.slot().LookupHost(ctx, host)
+}
+
+func (d *poolDialer) ListenPacket(v6 bool) (net.PacketConn, error) {
+	return d.slot().ListenPacket(v6)
+}
+
+// candidates returns the healthy slots (or, if none is verified yet, the
+// running ones), leaving out exclude.
+func (p *Pool) candidates(exclude []*Slot) []*Slot {
+	skip := func(s *Slot) bool {
+		for _, e := range exclude {
+			if e == s {
+				return true
 			}
 		}
+		return false
 	}
+	var healthy, usable []*Slot
+	for _, s := range p.slots {
+		if skip(s) {
+			continue
+		}
+		if s.Healthy() {
+			healthy = append(healthy, s)
+		} else if s.usable() {
+			usable = append(usable, s)
+		}
+	}
+	if len(healthy) > 0 {
+		return healthy
+	}
+	return usable
+}
+
+func (p *Pool) pick(client net.Addr, exclude []*Slot) *Slot {
+	cands := p.candidates(exclude)
 	if len(cands) == 0 {
 		return nil
 	}
@@ -473,6 +626,8 @@ func (p *Pool) pick(client net.Addr) *Slot {
 		}
 		return cands[0]
 	default:
-		return cands[int(p.rr.Add(1)-1)%len(cands)]
+		// Modulo in uint64: converting the counter to int first goes
+		// negative on 32-bit CPUs after 2^31 connections and panics.
+		return cands[(p.rr.Add(1)-1)%uint64(len(cands))]
 	}
 }

@@ -11,6 +11,7 @@ import (
 	"text/tabwriter"
 	"time"
 
+	"github.com/iprodev/LightWarp/internal/netutil"
 	"github.com/iprodev/LightWarp/internal/scanner"
 	"github.com/iprodev/LightWarp/internal/warp"
 	"github.com/iprodev/LightWarp/internal/wg"
@@ -71,6 +72,12 @@ func cmdScan(args []string) error {
 		Tries:       *tries,
 		Concurrency: 128,
 		Noise:       wg.NoiseConfig{Count: *noise, MinSize: 10, MaxSize: 40, Delay: time.Millisecond},
+	}
+	if !*v6 && !*only6 {
+		if has4, has6 := netutil.HostFamilies(); !has4 && has6 {
+			fmt.Fprintln(os.Stderr, "no IPv4 connectivity: scanning IPv6 endpoints")
+			opts.IPv4, opts.IPv6 = false, true
+		}
 	}
 	if *portsFlag != "" {
 		for _, p := range strings.Split(*portsFlag, ",") {

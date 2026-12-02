@@ -2,6 +2,8 @@ package pool
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"net"
 	"net/netip"
 	"sync"
@@ -51,6 +53,42 @@ type Slot struct {
 	total    atomic.Uint64
 	busy     atomic.Bool // a recovery (rotate/replace) is running
 	checking atomic.Bool
+
+	// Passive health: consecutive dial failures that point at the tunnel.
+	dialFails atomic.Int32
+	onSuspect func()
+}
+
+// passiveThreshold tunnel-looking dial failures in a row trigger an
+// immediate health check instead of waiting for the next interval.
+const passiveThreshold = 3
+
+// tunnelSuspect tells failures that may be the tunnel's fault (nothing came
+// back: timeouts, DNS timeouts, no tunnel) from answers that prove the
+// tunnel works (refused, NXDOMAIN, unreachable).
+func tunnelSuspect(err error) bool {
+	if err == nil {
+		return false
+	}
+	if errors.Is(err, proxy.ErrNoEgress) || errors.Is(err, context.DeadlineExceeded) {
+		return true
+	}
+	var dnsErr *net.DNSError
+	if errors.As(err, &dnsErr) {
+		return dnsErr.IsTimeout || (dnsErr.IsTemporary && !dnsErr.IsNotFound)
+	}
+	var ne net.Error
+	return errors.As(err, &ne) && ne.Timeout()
+}
+
+func (s *Slot) noteDial(err error) {
+	if err == nil {
+		s.dialFails.Store(0)
+		return
+	}
+	if tunnelSuspect(err) && s.dialFails.Add(1)%passiveThreshold == 0 && s.onSuspect != nil {
+		s.onSuspect()
+	}
 }
 
 func (s *Slot) tunnel() *wg.Tunnel {
@@ -85,7 +123,15 @@ func (s *Slot) DialContext(ctx context.Context, network, address string) (net.Co
 	if t == nil {
 		return nil, proxy.ErrNoEgress
 	}
-	return t.DialContext(ctx, network, address)
+	c, err := t.DialContext(ctx, network, address)
+	if err != nil && s.tunnel() != t {
+		// The tunnel was rebuilt or replaced while we dialed through it.
+		err = fmt.Errorf("%w: tunnel restarted during dial: %v", proxy.ErrNoEgress, err)
+	}
+	if ctx.Err() == nil || errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		s.noteDial(err) // a client that went away says nothing about the tunnel
+	}
+	return c, err
 }
 
 func (s *Slot) LookupHost(ctx context.Context, host string) ([]netip.Addr, error) {

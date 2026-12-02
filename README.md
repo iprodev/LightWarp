@@ -32,6 +32,9 @@ at the same time.
 About 12 MB of that RSS is the binary's own code pages. They are file-backed,
 shared and paid once, so each extra idle tunnel costs roughly **0.3 MB**.
 After a burst, memory goes back toward the idle level within about a minute.
+These numbers come from a 2-vCPU VM. `tunnel.workers` (default 2) caps the
+crypto goroutines per tunnel, so the cost per tunnel stays the same on
+servers with many cores.
 
 How it stays small:
 
@@ -65,13 +68,20 @@ How it stays small:
   latency. A failing tunnel leaves the rotation, then its endpoint is
   rotated in place, then a free account is replaced. Imported and WARP+
   accounts are never discarded.
+* **Failover on the rotating ports**: when the chosen tunnel turns out to be
+  dead, the connection is retried on another one, and repeated failures
+  trigger an immediate health check instead of waiting for the next round.
+* **Limits**: idle connections, half-closed ones included, are closed after
+  `proxy.idle_timeout` (10 min), and `proxy.max_conns` (4096) caps the number
+  of concurrent clients.
 * **Endpoint scanner** that sends a real WireGuard handshake to random
   addresses and ports in the WARP ranges and ranks them by handshake RTT.
   It can run once at start-up (`scan_on_start`).
 * **Anti-DPI options**: Cloudflare `reserved` bytes, optional junk "noise"
   packets before each handshake, custom endpoints and ports.
 * IPv4/IPv6 preference inside the tunnel (`ip_preference: ipv6` to egress
-  over WARP IPv6).
+  over WARP IPv6). On IPv6-only servers, WARP's IPv6 endpoints are used
+  automatically.
 * REST API, Prometheus `/metrics`, a CLI `status`/`test`/`export`/`rotate`/`replace`.
 * Static binaries for Linux (amd64, arm64, armv6/7, 386, mips/mipsle
   softfloat for OpenWrt, mips64, riscv64, loong64), Android/Termux, macOS,
@@ -89,6 +99,10 @@ Options: `--count 12`, `--listen 0.0.0.0`, `--user U --pass P`, `--port 40001`,
 `--version v0.1.0`, `--uninstall [--purge]`. The service runs as an
 unprivileged `lightwarp` user with systemd sandboxing. Config lives in
 `/etc/lightwarp/config.yaml` and accounts in `/var/lib/lightwarp`.
+
+Account commands (`sudo lightwarp register`, `import`, `license`, `remove`)
+are safe while the service runs: the account file is locked during changes
+and keeps its owner, and the service picks up new accounts as spares.
 
 ### Docker
 
@@ -143,7 +157,7 @@ the rotating port to spread load.
 lightwarp run [-c config.yaml] [-n N]    start the pool
 lightwarp status                         tunnels, exit IPs, latency, traffic, RAM
 lightwarp test                           health-check every tunnel now
-lightwarp export [list|json]             proxy URLs (pipe into your app)
+lightwarp export [list|json] [--host IP] proxy URLs (pipe into your app)
 lightwarp rotate N | replace N           new endpoint / new account for tunnel N
 lightwarp register -n 5 [--license KEY]  register accounts
 lightwarp import wgcf-profile.conf ...   import accounts
@@ -163,12 +177,14 @@ Frequently changed keys:
 ```yaml
 count: 12
 listen: 0.0.0.0              # expose per-tunnel ports (set auth!)
+public_host: 203.0.113.10    # address "lightwarp export" prints (default: auto)
 auth: {username: me, password: secret}
 pool: {socks: 0.0.0.0:40000, http: 0.0.0.0:41000, strategy: least_conn}
 tunnel:
   endpoints: ["162.159.192.1:2408", "188.114.97.3:4500"]
   ip_preference: ipv6        # leave through WARP IPv6
   noise: {count: 5}          # filtered networks
+proxy: {idle_timeout: 10m, max_conns: 4096}
 memory_limit: 64MiB          # hard-ish cap for small VPSes/routers
 ```
 

@@ -121,3 +121,39 @@ func unmapAll(in []netip.Addr) []netip.Addr {
 	}
 	return in
 }
+
+// OutboundIP returns the source address the host uses to reach the Internet
+// (IPv4 first, then IPv6). No packet is sent.
+func OutboundIP() (netip.Addr, error) {
+	var lastErr error
+	for _, target := range []string{"1.1.1.1:53", "[2606:4700:4700::1111]:53"} {
+		c, err := net.Dial("udp", target)
+		if err != nil {
+			lastErr = err
+			continue
+		}
+		ap := c.LocalAddr().(*net.UDPAddr).AddrPort()
+		c.Close()
+		if ip := ap.Addr().Unmap(); ip.IsValid() && !ip.IsUnspecified() {
+			return ip, nil
+		}
+	}
+	if lastErr == nil {
+		lastErr = errors.New("no outbound address")
+	}
+	return netip.Addr{}, lastErr
+}
+
+// HostFamilies reports whether the host has an IPv4 and/or IPv6 route to the
+// Internet (checked without sending packets).
+func HostFamilies() (v4, v6 bool) {
+	if c, err := net.Dial("udp4", "1.1.1.1:53"); err == nil {
+		c.Close()
+		v4 = true
+	}
+	if c, err := net.Dial("udp6", "[2606:4700:4700::1111]:53"); err == nil {
+		c.Close()
+		v6 = true
+	}
+	return
+}

@@ -167,3 +167,7 @@ func (t *Tunnel) Close() {
 
 // VNet exposes the tunnel's network stack.
 func (t *Tunnel) VNet() *VNet { return t.vnet }
+
+// SetMaxWorkers caps the encryption/decryption/handshake goroutines each
+// tunnel starts (0 = one per CPU core). Applies to tunnels started later.
+func SetMaxWorkers(n int) { device.SetMaxWorkers(n) }

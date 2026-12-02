@@ -3,6 +3,7 @@
 data_dir: ./data          # accounts.json lives here
 count: 4                  # number of WARP tunnels (one account each)
 listen: 127.0.0.1         # IP for the per-account proxies; 0.0.0.0 to expose (set auth!)
+public_host: ""           # host/IP shown by "lightwarp export" for 0.0.0.0 listeners ("" = auto)
 log_level: info           # debug | info | warn | error
 memory_limit: 0           # soft RAM limit for the Go runtime, e.g. 64MiB (0 = none)
 memory_trim: 30s          # hand unused memory back to the OS this often (0 = Go default)
@@ -15,6 +16,10 @@ pool:                     # shared ports that spread connections over all health
   socks: 127.0.0.1:40000  # "" disables
   http: 127.0.0.1:41000   # "" disables
   strategy: round_robin   # round_robin | random | least_conn | sticky (same client IP -> same tunnel)
+
+proxy:
+  idle_timeout: 10m       # close connections without traffic for this long (0 = never)
+  max_conns: 4096         # concurrent client connections over all ports (0 = unlimited)
 
 auth:                     # applies to every SOCKS5/HTTP port; empty = no auth
   username: ""
@@ -42,6 +47,7 @@ tunnel:
   ip_preference: auto     # auto (IPv4 first) | ipv4 | ipv6 (IPv6 first) | ipv6-only
   reserved: true          # send Cloudflare's client_id bytes
   tcp_buffer_max: 4MiB    # per-connection TCP buffer cap (lower = less RAM, less throughput)
+  workers: 2              # crypto goroutines per tunnel (0 = one per CPU core)
   noise:                  # junk UDP packets before each handshake (helps against some DPI)
     count: 0              # 0 = off; try 5-10 on filtered networks
     min_size: 10

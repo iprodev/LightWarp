@@ -98,7 +98,9 @@ jobs:
         with:
           go-version-file: go.mod
       - name: Test
-        run: go test -count=1 ./...
+        run: go version && go test -count=1 ./...
+      - name: govulncheck
+        run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
       - name: Build all platforms
         run: scripts/build-release.sh "${{ needs.version.outputs.tag }}"
       - name: Publish GitHub release

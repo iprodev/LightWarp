@@ -12,6 +12,7 @@ import (
 	"net"
 	"net/netip"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -54,19 +55,113 @@ var bufPool = sync.Pool{New: func() any { b := make([]byte, 16<<10); return &b }
 
 type closeWriter interface{ CloseWrite() error }
 
+// Limits are shared by every front-end.
+type Limits struct {
+	// IdleTimeout closes a proxied connection after this long without
+	// traffic in either direction, including half-closed ones (0 = never).
+	IdleTimeout time.Duration
+	// Conns caps concurrent client connections over all listeners sharing
+	// it (nil = unlimited).
+	Conns *ConnLimiter
+}
+
+// ConnLimiter is a non-blocking semaphore for client connections.
+type ConnLimiter struct {
+	sem      chan struct{}
+	rejected atomic.Uint64
+	lastWarn atomic.Int64
+}
+
+// NewConnLimiter returns nil (unlimited) for n <= 0.
+func NewConnLimiter(n int) *ConnLimiter {
+	if n <= 0 {
+		return nil
+	}
+	return &ConnLimiter{sem: make(chan struct{}, n)}
+}
+
+func (l *ConnLimiter) acquire() bool {
+	if l == nil {
+		return true
+	}
+	select {
+	case l.sem <- struct{}{}:
+		return true
+	default:
+		l.rejected.Add(1)
+		return false
+	}
+}
+
+func (l *ConnLimiter) release() {
+	if l != nil {
+		<-l.sem
+	}
+}
+
+// Active is the number of client connections being served.
+func (l *ConnLimiter) Active() int {
+	if l == nil {
+		return 0
+	}
+	return len(l.sem)
+}
+
+// Rejected counts connections refused because the limit was reached.
+func (l *ConnLimiter) Rejected() uint64 {
+	if l == nil {
+		return 0
+	}
+	return l.rejected.Load()
+}
+
+func isTimeout(err error) bool {
+	var ne net.Error
+	return errors.As(err, &ne) && ne.Timeout()
+}
+
 // relay copies both directions until both are done, then closes both ends.
-func relay(a, b net.Conn) {
+// With idle > 0 the pair is torn down once neither direction has moved data
+// for that long, which also reaps half-closed connections whose peer never
+// finishes.
+func relay(a, b net.Conn, idle time.Duration) {
+	var last atomic.Int64
+	last.Store(time.Now().UnixNano())
 	var wg sync.WaitGroup
 	wg.Add(2)
 	cp := func(dst, src net.Conn) {
 		defer wg.Done()
 		bp := bufPool.Get().(*[]byte)
-		// Hide ReadFrom/WriteTo so io.CopyBuffer really uses our pooled
-		// buffer instead of allocating its own 32 KiB one.
-		_, err := io.CopyBuffer(struct{ io.Writer }{dst}, struct{ io.Reader }{src}, *bp)
-		bufPool.Put(bp)
+		defer bufPool.Put(bp)
+		buf := *bp
+		var err error
+		for {
+			if idle > 0 {
+				_ = src.SetReadDeadline(time.Now().Add(idle))
+			}
+			n, rerr := src.Read(buf)
+			if n > 0 {
+				last.Store(time.Now().UnixNano())
+				if idle > 0 {
+					_ = dst.SetWriteDeadline(time.Now().Add(idle))
+				}
+				if _, werr := dst.Write(buf[:n]); werr != nil {
+					err = werr
+					break
+				}
+			}
+			if rerr != nil {
+				if idle > 0 && isTimeout(rerr) && time.Since(time.Unix(0, last.Load())) < idle {
+					continue // the other direction is still busy
+				}
+				if rerr != io.EOF {
+					err = rerr
+				}
+				break
+			}
+		}
 		if err != nil {
-			// Reset or broken pipe: tear down both directions now.
+			// Reset, broken pipe or idle: tear down both directions now.
 			_ = a.Close()
 			_ = b.Close()
 			return
@@ -85,7 +180,7 @@ func relay(a, b net.Conn) {
 }
 
 // serve runs an accept loop until the listener is closed.
-func serve(ln net.Listener, log *slog.Logger, handle func(net.Conn)) error {
+func serve(ln net.Listener, log *slog.Logger, lim *ConnLimiter, handle func(net.Conn)) error {
 	var delay time.Duration
 	for {
 		c, err := ln.Accept()
@@ -93,27 +188,32 @@ func serve(ln net.Listener, log *slog.Logger, handle func(net.Conn)) error {
 			if errors.Is(err, net.ErrClosed) {
 				return nil
 			}
-			var ne net.Error
-			if errors.As(err, &ne) && ne.Timeout() {
-				if delay == 0 {
-					delay = 5 * time.Millisecond
-				} else if delay *= 2; delay > time.Second {
-					delay = time.Second
-				}
-				log.Warn("accept error, retrying", "err", err, "delay", delay)
-				time.Sleep(delay)
-				continue
+			// EMFILE, ENFILE and friends: back off instead of spinning.
+			if delay == 0 {
+				delay = 5 * time.Millisecond
+			} else if delay *= 2; delay > time.Second {
+				delay = time.Second
 			}
-			// EMFILE and friends: back off instead of spinning.
-			log.Warn("accept error", "err", err)
-			time.Sleep(100 * time.Millisecond)
+			log.Warn("accept error, retrying", "err", err, "delay", delay)
+			time.Sleep(delay)
 			continue
 		}
 		delay = 0
+		if !lim.acquire() {
+			_ = c.Close()
+			if now := time.Now().UnixNano(); now-lim.lastWarn.Load() > int64(10*time.Second) {
+				lim.lastWarn.Store(now)
+				log.Warn("connection limit reached, refusing new clients (proxy.max_conns)", "rejected_total", lim.Rejected())
+			}
+			continue
+		}
 		if tc, ok := c.(*net.TCPConn); ok {
 			_ = tc.SetKeepAlivePeriod(30 * time.Second)
 			_ = tc.SetKeepAlive(true)
 		}
-		go handle(c)
+		go func() {
+			defer lim.release()
+			handle(c)
+		}()
 	}
 }

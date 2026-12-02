@@ -80,7 +80,7 @@ func cmdRun(args []string) error {
 	defer p.Close()
 
 	if cfg.API.Listen != "" {
-		srv := &api.Server{Pool: p, Token: cfg.API.Token, Log: log, Auth: [2]string{cfg.Auth.Username, cfg.Auth.Password}, Pprof: cfg.API.Pprof}
+		srv := &api.Server{Pool: p, Token: cfg.API.Token, Log: log, Auth: [2]string{cfg.Auth.Username, cfg.Auth.Password}, Pprof: cfg.API.Pprof, PublicHost: cfg.PublicHost}
 		if err := srv.Start(cfg.API.Listen); err != nil {
 			return fmt.Errorf("api: %w", err)
 		}
@@ -175,9 +175,11 @@ func resolveEndpoints(ctx context.Context, cfg *config.Config, store *warp.Store
 	n := cfg.Tunnel.Noise
 	opts := scanner.Options{
 		Identities: identities(accounts, cfg.Tunnel.Reserved),
-		Samples:    300, IPv4: true, Timeout: time.Second,
+		Samples:    300, Timeout: time.Second,
 		Noise: wg.NoiseConfig{Count: n.Count, MinSize: n.MinSize, MaxSize: n.MaxSize, Delay: n.Delay},
 	}
+	has4, has6 := netutil.HostFamilies()
+	opts.IPv4, opts.IPv6 = has4 || !has6, has6 && !has4
 	if len(out) > 0 {
 		opts.Candidates = out
 	}

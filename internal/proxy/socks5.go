@@ -11,6 +11,7 @@ import (
 	"os"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 )
@@ -38,14 +39,15 @@ const (
 
 // SOCKS5 is a SOCKS5 server (CONNECT and UDP ASSOCIATE, RFC 1928/1929).
 type SOCKS5 struct {
-	Pick Picker
-	Auth Auth
-	Log  *slog.Logger
+	Pick   Picker
+	Auth   Auth
+	Log    *slog.Logger
+	Limits Limits
 }
 
 // Serve accepts connections until ln is closed.
 func (s *SOCKS5) Serve(ln net.Listener) error {
-	return serve(ln, s.Log, s.handle)
+	return serve(ln, s.Log, s.Limits.Conns, s.handle)
 }
 
 func (s *SOCKS5) handle(c net.Conn) {
@@ -291,7 +293,7 @@ func (s *SOCKS5) connect(c net.Conn, t target) {
 	}
 	writeReply(c, repSuccess, &bound)
 	_ = c.SetDeadline(time.Time{})
-	relay(c, up)
+	relay(c, up, s.Limits.IdleTimeout)
 }
 
 // --- UDP ASSOCIATE -----------------------------------------------------------
@@ -315,7 +317,8 @@ func (s *SOCKS5) associate(c net.Conn) {
 	writeReply(c, repSuccess, &bound)
 	_ = c.SetDeadline(time.Time{})
 
-	a := &udpAssoc{dialer: d, client: uc, clientIP: clientIP, log: s.Log}
+	a := &udpAssoc{dialer: d, client: uc, clientIP: clientIP, log: s.Log, idle: s.Limits.IdleTimeout}
+	a.touch()
 	go func() {
 		// The association lives as long as the control connection.
 		_, _ = io.Copy(io.Discard, c)
@@ -330,6 +333,9 @@ type udpAssoc struct {
 	client   *net.UDPConn
 	clientIP netip.Addr
 	log      *slog.Logger
+
+	idle time.Duration
+	last atomic.Int64 // unix nanos of the last datagram in either direction
 
 	mu         sync.Mutex
 	clientAddr netip.AddrPort
@@ -380,15 +386,35 @@ func (a *udpAssoc) remote(v6 bool) (net.PacketConn, error) {
 	return pc, nil
 }
 
+func (a *udpAssoc) touch() { a.last.Store(time.Now().UnixNano()) }
+
+// udpBufSize bounds one datagram. Tunnel MTU is 1280, so real traffic
+// (DNS, QUIC, games) is far smaller; bigger datagrams are dropped.
+const udpBufSize = 8 << 10
+
+var udpBufPool = sync.Pool{New: func() any { b := make([]byte, udpBufSize); return &b }}
+
 // run forwards client datagrams into the tunnel.
 func (a *udpAssoc) run() {
 	defer a.close()
-	buf := make([]byte, 65535)
+	bp := udpBufPool.Get().(*[]byte)
+	defer udpBufPool.Put(bp)
+	buf := *bp
 	for {
+		if a.idle > 0 {
+			_ = a.client.SetReadDeadline(time.Now().Add(a.idle))
+		}
 		n, from, err := a.client.ReadFromUDPAddrPort(buf)
 		if err != nil {
+			if a.idle > 0 && isTimeout(err) && time.Since(time.Unix(0, a.last.Load())) < a.idle {
+				continue
+			}
 			return
 		}
+		if n == len(buf) {
+			continue // probably truncated
+		}
+		a.touch()
 		from = netip.AddrPortFrom(from.Addr().Unmap(), from.Port())
 		if from.Addr() != a.clientIP {
 			continue // only the client that opened the association may use it
@@ -432,12 +458,18 @@ func (a *udpAssoc) run() {
 
 // fromRemote forwards tunnel datagrams back to the client.
 func (a *udpAssoc) fromRemote(pc net.PacketConn) {
-	buf := make([]byte, 65535)
+	bp := udpBufPool.Get().(*[]byte)
+	defer udpBufPool.Put(bp)
+	buf := *bp
 	for {
 		n, from, err := pc.ReadFrom(buf[22:])
 		if err != nil {
 			return
 		}
+		if n == len(buf)-22 {
+			continue // probably truncated
+		}
+		a.touch()
 		ua, ok := from.(*net.UDPAddr)
 		if !ok {
 			continue

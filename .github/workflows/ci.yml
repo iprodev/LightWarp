@@ -16,11 +16,21 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
+      - name: Go version
+        run: go version
       - name: gofmt
         run: test -z "$(gofmt -l .)" || (gofmt -l . && exit 1)
       - name: vet
         run: go vet ./...
-      - name: test
+      - name: test (race)
         run: go test -race -count=1 ./...
+      - name: test (tunnel over IPv6 endpoint must not be skipped)
+        run: |
+          go test -count=1 -v -run 'TestTunnelOverIPv6Endpoint' ./internal/pool/ | tee v6.txt
+          grep -q -- '--- PASS: TestTunnelOverIPv6Endpoint' v6.txt
+      - name: test (32-bit)
+        run: GOARCH=386 go test -count=1 ./...
+      - name: govulncheck
+        run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
       - name: cross-compile
         run: scripts/build-release.sh ci

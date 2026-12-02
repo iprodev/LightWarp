@@ -44,7 +44,7 @@ func freePortBase(t *testing.T, n int) int {
 	return 0
 }
 
-func startPool(t *testing.T, n int, strategy string) (*Pool, *fakewarp.Server) {
+func startPool(t *testing.T, n int, strategy string, opts ...func(*config.Config)) (*Pool, *fakewarp.Server) {
 	t.Helper()
 	srv, err := fakewarp.Start(n)
 	if err != nil {
@@ -71,6 +71,9 @@ func startPool(t *testing.T, n int, strategy string) (*Pool, *fakewarp.Server) {
 	cfg.Tunnel.Noise.Count = 2
 	cfg.Health.URL = srv.TraceURL()
 	cfg.Health.Interval = 5 * time.Second
+	for _, o := range opts {
+		o(cfg)
+	}
 	if err := cfg.Validate(); err != nil {
 		t.Fatal(err)
 	}
@@ -113,7 +116,7 @@ func socksClient(t *testing.T, addr string) *http.Client {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &http.Client{Transport: &http.Transport{Dial: d.Dial, DisableKeepAlives: true}, Timeout: 10 * time.Second}
+	return &http.Client{Transport: &http.Transport{DialContext: d.(xproxy.ContextDialer).DialContext, DisableKeepAlives: true}, Timeout: 10 * time.Second}
 }
 
 func TestPoolEndToEnd(t *testing.T) {
@@ -207,7 +210,7 @@ func TestPoolMarksDeadTunnels(t *testing.T) {
 					t.Fatalf("slot %d state %s", s.Index, s.State)
 				}
 			}
-			if s := p.pick(nil); s == nil {
+			if s := p.pick(nil, nil); s == nil {
 				t.Fatal("pool should still offer best-effort tunnels")
 			}
 			return

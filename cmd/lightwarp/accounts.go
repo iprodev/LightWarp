@@ -89,7 +89,7 @@ func cmdImport(args []string) error {
 	data := fs.String("data", "", "data directory (overrides config)")
 	files := parse(fs, args)
 	if len(files) == 0 {
-		return errors.New("usage: lightwarp import FILE...")
+		return errors.New("usage: lightwarp import FILE [FILE]")
 	}
 	store, err := openStore(*cfgPath, *data)
 	if err != nil {
@@ -166,10 +166,10 @@ func cmdLicense(args []string) error {
 	if err := warp.NewClient(nil).ApplyLicense(ctx, a, pos[1]); err != nil {
 		return err
 	}
-	if err := store.Save(); err != nil {
+	if err := store.Update(a); err != nil {
 		return err
 	}
-	fmt.Printf("account %s is now %s (warp_plus=%v); restart the pool to use it\n", a.Short(), a.AccountType, a.WarpPlus)
+	fmt.Printf("account %s is now %s (WARP+: %v)\n", a.Short(), a.AccountType, a.WarpPlus)
 	return nil
 }
 

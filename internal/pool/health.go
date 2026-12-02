@@ -199,6 +199,16 @@ func (p *Pool) recover(s *Slot) {
 	if a == nil {
 		return
 	}
+	// Decide on the stored version: a CLI command may have changed it
+	// (e.g. `lightwarp license` upgraded it to WARP+) while we were running.
+	if fresh := p.store.Lookup(a.PrivateKey); fresh != nil {
+		a = fresh
+		s.mu.Lock()
+		if s.acct != nil && s.acct.PrivateKey == a.PrivateKey {
+			s.acct = a
+		}
+		s.mu.Unlock()
+	}
 	if rot < p.cfg.Health.RotateLimit && len(p.candidateEndpoints(a)) > 1 {
 		if err := p.Rotate(s.Index); err != nil {
 			p.log.Warn("endpoint rotation failed", "slot", s.Index, "err", err)
@@ -251,7 +261,7 @@ func (p *Pool) Rotate(i int) error {
 	s.mu.Unlock()
 	for n := 1; n <= len(cands); n++ {
 		idx := (start + n) % len(cands)
-		ep, err := netutil.ResolveAddrPort(ctx, cands[idx], false)
+		ep, err := netutil.ResolveAddrPort(ctx, cands[idx], p.v6First())
 		if err != nil || ep == cur {
 			continue
 		}
@@ -353,6 +363,9 @@ type Status struct {
 	RSSBytes   uint64       `json:"rss_bytes,omitempty"`
 	HeapBytes  uint64       `json:"heap_bytes"`
 	Goroutines int          `json:"goroutines"`
+	Clients    int          `json:"client_conns"`
+	Rejected   uint64       `json:"rejected_conns"`
+	Failovers  uint64       `json:"failovers"`
 	PoolSocks  string       `json:"pool_socks,omitempty"`
 	PoolHTTP   string       `json:"pool_http,omitempty"`
 	Strategy   string       `json:"strategy"`
@@ -368,7 +381,9 @@ func (p *Pool) Status() Status {
 		Uptime: time.Since(p.started).Truncate(time.Second).String(),
 		Count:  len(p.slots), RSSBytes: rss(), HeapBytes: ms.HeapInuse,
 		Goroutines: runtime.NumGoroutine(),
-		PoolSocks:  p.cfg.Pool.Socks, PoolHTTP: p.cfg.Pool.HTTP, Strategy: p.cfg.Pool.Strategy,
+		Clients:    p.limits.Conns.Active(), Rejected: p.limits.Conns.Rejected(),
+		Failovers: p.failovers.Load(),
+		PoolSocks: p.cfg.Pool.Socks, PoolHTTP: p.cfg.Pool.HTTP, Strategy: p.cfg.Pool.Strategy,
 	}
 	if st.Strategy == "" {
 		st.Strategy = "round_robin"

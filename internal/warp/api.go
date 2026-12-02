@@ -156,7 +156,7 @@ type apiAccount struct {
 	ID          string `json:"id"`
 	AccountType string `json:"account_type"`
 	License     string `json:"license"`
-	WarpPlus    bool   `json:"warp_plus"`
+	WarpPlus    bool   `json:"warp_plus"` // true even for free accounts; see IsPlus
 	PremiumData int64  `json:"premium_data"`
 	Quota       int64  `json:"quota"`
 }
@@ -195,7 +195,7 @@ func (d *apiDevice) fill(a *Account) error {
 	if d.Account.AccountType != "" {
 		a.AccountType = d.Account.AccountType
 		a.License = d.Account.License
-		a.WarpPlus = d.Account.WarpPlus || d.Account.AccountType == "limited" || d.Account.AccountType == "unlimited"
+		a.WarpPlus = IsPlus(d.Account.AccountType, d.Account.PremiumData)
 	}
 	cfg := d.Config
 	if cfg.ClientID != "" {
@@ -221,6 +221,12 @@ func (d *apiDevice) fill(a *Account) error {
 				host = h
 			}
 			a.Endpoint = net.JoinHostPort(host, "2408")
+		}
+		if host := p.Endpoint.V6; host != "" {
+			if h, _, err := net.SplitHostPort(host); err == nil {
+				host = h
+			}
+			a.EndpointV6 = net.JoinHostPort(strings.Trim(host, "[]"), "2408")
 		}
 	}
 	if a.PeerKey.IsZero() {
@@ -325,7 +331,7 @@ func (c *Client) Refresh(ctx context.Context, a *Account) error {
 	if err := c.do(ctx, http.MethodGet, "/reg/"+a.ID+"/account", a.Token, nil, &acc); err == nil && acc.AccountType != "" {
 		a.AccountType = acc.AccountType
 		a.License = acc.License
-		a.WarpPlus = acc.WarpPlus || acc.AccountType == "limited" || acc.AccountType == "unlimited"
+		a.WarpPlus = IsPlus(acc.AccountType, acc.PremiumData)
 	}
 	return nil
 }

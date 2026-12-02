@@ -3,9 +3,11 @@ package main
 import (
 	"encoding/json"
 	"errors"
+	"flag"
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"strings"
 	"text/tabwriter"
@@ -21,10 +23,13 @@ type apiClient struct {
 	hc    *http.Client
 }
 
-func newAPIClient(args []string, name string) (*apiClient, []string, error) {
+func newAPIClient(args []string, name string, extra ...func(*flag.FlagSet)) (*apiClient, []string, error) {
 	fs, cfgPath := flagSet(name)
 	addr := fs.String("api", "", "API address (default: api.listen from the config)")
 	token := fs.String("token", "", "API token (default: api.token from the config)")
+	for _, f := range extra {
+		f(fs)
+	}
 	pos := parse(fs, args)
 	cfg, err := loadConfig(*cfgPath)
 	if errors.Is(err, os.ErrPermission) {
@@ -100,8 +105,9 @@ func printStatus(st pool.Status) {
 	fmt.Printf("LightWarp %s  up %s  tunnels %d/%d healthy  RAM %s (heap %s)  goroutines %d\n",
 		st.Version, st.Uptime, st.Healthy, st.Count, humanBytes(st.RSSBytes), humanBytes(st.HeapBytes), st.Goroutines)
 	if st.PoolSocks != "" || st.PoolHTTP != "" {
-		fmt.Printf("rotating pool: socks5=%s http=%s strategy=%s\n", dash(st.PoolSocks), dash(st.PoolHTTP), st.Strategy)
+		fmt.Printf("rotating pool: socks5=%s http=%s strategy=%s failovers=%d\n", dash(st.PoolSocks), dash(st.PoolHTTP), st.Strategy, st.Failovers)
 	}
+	fmt.Printf("clients: %d open, %d refused by proxy.max_conns\n", st.Clients, st.Rejected)
 	fmt.Println()
 	tw := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
 	fmt.Fprintln(tw, "#\tSOCKS5\tSTATE\tHEALTH\tEXIT IP\tCOLO\tLATENCY\tENDPOINT\tCONNS\tRX/TX\tACCOUNT")
@@ -164,7 +170,12 @@ func cmdTest(args []string) error {
 }
 
 func cmdExport(args []string) error {
-	c, pos, err := newAPIClient(args, "export")
+	var host string
+	var healthy bool
+	c, pos, err := newAPIClient(args, "export", func(fs *flag.FlagSet) {
+		fs.StringVar(&host, "host", "", "host/IP to put into URLs of proxies listening on 0.0.0.0")
+		fs.BoolVar(&healthy, "healthy", false, "only list healthy tunnels")
+	})
 	if err != nil {
 		return err
 	}
@@ -173,9 +184,16 @@ func cmdExport(args []string) error {
 		format = pos[0]
 	}
 	if format != "list" && format != "json" {
-		return errors.New("usage: lightwarp export [list|json]")
+		return errors.New("usage: lightwarp export [list|json] [--host IP] [--healthy]")
 	}
-	return c.do(http.MethodGet, "/api/export?format="+format, os.Stdout)
+	q := url.Values{"format": {format}}
+	if host != "" {
+		q.Set("host", host)
+	}
+	if healthy {
+		q.Set("healthy", "1")
+	}
+	return c.do(http.MethodGet, "/api/export?"+q.Encode(), os.Stdout)
 }
 
 func cmdSlotAction(action string, args []string) error {

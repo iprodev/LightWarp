@@ -78,7 +78,7 @@ func TestSOCKS5Connect(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	hc := &http.Client{Transport: &http.Transport{Dial: d.Dial}, Timeout: 5 * time.Second}
+	hc := &http.Client{Transport: &http.Transport{DialContext: d.(xproxy.ContextDialer).DialContext}, Timeout: 5 * time.Second}
 	for i := 0; i < 3; i++ {
 		resp, err := hc.Get(be.URL + "/x")
 		if err != nil {
