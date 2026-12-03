@@ -135,3 +135,13 @@ func TestAPITokenAndActions(t *testing.T) {
 		t.Fatalf("metrics: %d\n%s", code, body)
 	}
 }
+
+func TestHealthzMin(t *testing.T) {
+	be := &fakeBackend{st: exposedStatus()} // 1 of 2 healthy
+	base := start(t, &Server{Pool: be})
+	for q, want := range map[string]int{"": 200, "?min=1": 200, "?min=2": 503, "?min=all": 503, "?min=x": 400} {
+		if code, _ := get(t, base+"/healthz"+q, "", ""); code != want {
+			t.Errorf("healthz%s: %d, want %d", q, code, want)
+		}
+	}
+}

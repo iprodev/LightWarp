@@ -74,6 +74,14 @@ How it stays small:
 * **Limits**: idle connections, half-closed ones included, are closed after
   `proxy.idle_timeout` (10 min), and `proxy.max_conns` (4096) caps the number
   of concurrent clients.
+* **Unique exit IPs** (`unique_ip.enabled`, off by default): when two healthy
+  tunnels report the same exit IP, the one that had it first keeps it and the
+  other is changed, first with a new endpoint and then, for free accounts,
+  with a spare or newly registered account. After `unique_ip.attempts` (4)
+  changes it keeps the duplicate and tries again 30 minutes later. WARP often
+  shares exit IPv4 addresses between accounts, so this is best effort. The
+  check uses the address family of the health check (IPv4, or IPv6 with
+  `ip_preference: ipv6`). `lightwarp status` marks duplicates with `(dup)`.
 * **Endpoint scanner** that sends a real WireGuard handshake to random
   addresses and ports in the WARP ranges and ranks them by handshake RTT.
   It can run once at start-up (`scan_on_start`).
@@ -115,6 +123,9 @@ docker run -d --name lightwarp --restart unless-stopped \
 
 Or use [`docker-compose.yml`](docker-compose.yml).
 
+The image has a built-in `HEALTHCHECK` (`lightwarp status -q`), so
+`docker ps` shows the container as unhealthy when a tunnel is down.
+
 ### Single binary, Android/Termux
 
 Download a binary from [Releases](https://github.com/iprodev/LightWarp/releases),
@@ -155,8 +166,8 @@ the rotating port to spread load.
 
 ```
 lightwarp run [-c config.yaml] [-n N]    start the pool
-lightwarp status                         tunnels, exit IPs, latency, traffic, RAM
-lightwarp test                           health-check every tunnel now
+lightwarp status [-q] [--min-healthy N] tunnels, exit IPs, latency, traffic, RAM
+lightwarp test [-q] [--min-healthy N]   health-check every tunnel now
 lightwarp export [list|json] [--host IP] proxy URLs (pipe into your app)
 lightwarp rotate N | replace N           new endpoint / new account for tunnel N
 lightwarp register -n 5 [--license KEY]  register accounts
@@ -185,6 +196,7 @@ tunnel:
   ip_preference: ipv6        # leave through WARP IPv6
   noise: {count: 5}          # filtered networks
 proxy: {idle_timeout: 10m, max_conns: 4096}
+unique_ip: {enabled: true}   # one exit IP per tunnel (best effort)
 memory_limit: 64MiB          # hard-ish cap for small VPSes/routers
 ```
 
@@ -233,12 +245,30 @@ go run ./cmd/lightwarp run -c /tmp/b/config.yaml
 scripts/build-release.sh v0.1.0             # all release binaries into ./dist
 ```
 
+## Health checks and exit codes
+
+`lightwarp status` and `lightwarp test` exit with **0** when every tunnel is
+healthy and **1** when at least one is not (or the API cannot be reached).
+`test` checks every tunnel first; `status` uses the last results, so it is
+cheap enough to run every few seconds.
+
+```bash
+lightwarp status -q                  # silent unless unhealthy: Docker, cron, monitoring
+lightwarp status -q --min-healthy 8  # tolerate broken tunnels as long as 8 work
+```
+
+Docker uses exit code 1 for "unhealthy" (2 is reserved), which is what these
+commands return. Over HTTP, `GET /healthz?min=all` (or `?min=8`) answers 200 or
+503 the same way.
+
 ## Releases and versioning
 
 Versions follow [semantic versioning](https://semver.org) and are git tags
 (`v1.2.3`). Every release ships all binaries, `sha256sums.txt`, and the Docker
-image `ghcr.io/iprodev/lightwarp:<version>` (also `:<major.minor>` and `:latest`).
-The version is compiled into the binary (`lightwarp version`).
+image under the git tag and without the `v`: `ghcr.io/iprodev/lightwarp:v1.2.3`
+and `:1.2.3`, plus `:1.2` and `:latest`. (v0.1.1 was published only as
+`:v0.1.1`, `:0.1` and `:latest`.) The version is compiled into the binary
+(`lightwarp version`).
 
 * **From the browser or phone:** *Actions → Release → Run workflow*. Pick
   `patch` (v0.1.0 → v0.1.1), `minor` (→ v0.2.0) or `major` (→ v1.0.0), or type

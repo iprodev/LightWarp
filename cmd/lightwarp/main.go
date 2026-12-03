@@ -3,6 +3,7 @@
 package main
 
 import (
+	"errors"
 	"flag"
 	"fmt"
 	"log/slog"
@@ -26,8 +27,11 @@ Commands:
   license REF KEY          apply a WARP+ license key to an account (REF = number or id)
   remove REF [--delete]    remove an account (optionally unregister it at Cloudflare)
   scan                     find the fastest reachable WARP endpoints
-  status                   show tunnel status (needs a running pool)
-  test                     health-check every tunnel now and show the result
+  status [-q] [--min-healthy N]
+                           show tunnel status (needs a running pool); exits 1
+                           when fewer than N (default: all) tunnels are healthy
+  test [-q] [--min-healthy N]
+                           health-check every tunnel now; same exit codes
   export [list|json]       print proxy URLs
   rotate N | replace N     switch endpoint / account of tunnel N
   config                   print a commented sample configuration
@@ -81,11 +85,26 @@ func main() {
 		fmt.Fprintf(os.Stderr, usage, version.Version)
 		os.Exit(2)
 	}
+	var es *exitStatus
+	if errors.As(err, &es) {
+		if es.msg != "" {
+			fmt.Fprintln(os.Stderr, es.msg)
+		}
+		os.Exit(es.code)
+	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "error:", err)
 		os.Exit(1)
 	}
 }
+
+// exitStatus ends the program with code and a plain message (no "error:").
+type exitStatus struct {
+	code int
+	msg  string
+}
+
+func (e *exitStatus) Error() string { return e.msg }
 
 // flagSet returns a FlagSet with the shared -c/--config flag.
 func flagSet(name string) (*flag.FlagSet, *string) {

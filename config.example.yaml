@@ -17,6 +17,11 @@ pool:                     # shared ports that spread connections over all health
   http: 127.0.0.1:41000   # "" disables
   strategy: round_robin   # round_robin | random | least_conn | sticky (same client IP -> same tunnel)
 
+unique_ip:                # give every tunnel its own exit IP (best effort)
+  enabled: false
+  attempts: 4             # changes per tunnel before accepting a duplicate (retried after 30m)
+  replace_accounts: true  # may swap free accounts for spare/new ones to get a different IP
+
 proxy:
   idle_timeout: 10m       # close connections without traffic for this long (0 = never)
   max_conns: 4096         # concurrent client connections over all ports (0 = unlimited)

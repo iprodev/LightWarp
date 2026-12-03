@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"net/netip"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/iprodev/LightWarp/third_party/wireguard-go/device"
@@ -32,6 +33,29 @@ type Server struct {
 	dev      *device.Device
 	vnet     *wg.VNet
 	http     *http.Server
+
+	exitMu  sync.RWMutex
+	exitIPs map[string]string // tunnel IP -> exit IP reported by /cdn-cgi/trace
+}
+
+// SetExitIP makes /cdn-cgi/trace report exitIP for the client whose tunnel
+// address is tunnelIP (default: the tunnel address itself).
+func (s *Server) SetExitIP(tunnelIP, exitIP string) {
+	s.exitMu.Lock()
+	defer s.exitMu.Unlock()
+	if s.exitIPs == nil {
+		s.exitIPs = map[string]string{}
+	}
+	s.exitIPs[tunnelIP] = exitIP
+}
+
+func (s *Server) exitIPFor(tunnelIP string) string {
+	s.exitMu.RLock()
+	defer s.exitMu.RUnlock()
+	if ip, ok := s.exitIPs[tunnelIP]; ok {
+		return ip
+	}
+	return tunnelIP
 }
 
 // Start creates n client accounts and a responder that accepts all of them.
@@ -85,7 +109,7 @@ func Start(n int) (*Server, error) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/cdn-cgi/trace", func(w http.ResponseWriter, r *http.Request) {
 		host, _, _ := net.SplitHostPort(r.RemoteAddr)
-		fmt.Fprintf(w, "fl=1\nh=fake\nip=%s\nts=%d\nvisit_scheme=http\ncolo=TST\nloc=SE\nwarp=on\n", host, time.Now().Unix())
+		fmt.Fprintf(w, "fl=1\nh=fake\nip=%s\nts=%d\nvisit_scheme=http\ncolo=TST\nloc=SE\nwarp=on\n", s.exitIPFor(host), time.Now().Unix())
 	})
 	mux.HandleFunc("/whoami", func(w http.ResponseWriter, r *http.Request) {
 		host, _, _ := net.SplitHostPort(r.RemoteAddr)

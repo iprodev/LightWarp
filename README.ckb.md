@@ -45,6 +45,7 @@ LightWarp ژمارەی N ئەکاونتی بێبەرامبەر (یان WARP+) ی
 * **پشکنینی تەندروستی** بە `/cdn-cgi/trace` کە IP ی دەرچوون، داتاسێنتەر، وڵات و دواکەوتن تۆمار دەکات. تونێلی تێکچوو سەرەتا لە خولانەوە دەردەهێنرێت، پاشان endpoint ەکەی لە شوێنی خۆیدا دەگۆڕدرێت، و لە کۆتاییدا ئەکاونتە بێبەرامبەرەکەی جێگۆڕکێ دەکرێت. ئەکاونتە هاوردەکراوەکان و WARP+ هەرگیز بە خۆکاری فڕێ نادرێن.
 * **Failover لەسەر پۆرتە خولاوەکان**: ئەگەر تونێلی هەڵبژێردراو مردوو بێت، پەیوەندییەکە لەسەر تونێلێکی تر دووبارە تاقی دەکرێتەوە، و هەڵە یەک لە دوای یەکەکان لە جیاتی چاوەڕوانی خولی داهاتوو، دەستبەجێ پشکنینی تەندروستی دەست پێدەکەن.
 * **سنوورەکان**: پەیوەندییە بێکارەکان، نیوە-داخراوەکانیش، دوای `proxy.idle_timeout` (١٠ خولەک) دادەخرێن، و `proxy.max_conns` (٤٠٩٦) سنووری ژمارەی کڵاینتە هاوکاتەکانە.
+* **IP ی دەرچوونی تاک** (`unique_ip.enabled`، بە شێوەی بنەڕەتی کوژاوە): ئەگەر دوو تونێلی تەندروست هەمان IP ی دەرچوونیان هەبێت، ئەو تونێلەی زووتر ئەو IP ـەی وەرگرتووە دەیهێڵێتەوە و ئەوی تر دەگۆڕدرێت: سەرەتا بە endpoint ێکی نوێ، و بۆ ئەکاونتە بێبەرامبەرەکان دواتر بە ئەکاونتێکی یەدەگ یان تازە تۆمارکراو. دوای `unique_ip.attempts` (٤) جار گۆڕین، IP ە دووبارەکە دەهێڵێتەوە و ٣٠ خولەک دواتر دووبارە هەوڵ دەداتەوە. WARP زۆرجار IPv4 ی دەرچوون لە نێوان ئەکاونتەکاندا هاوبەش دەکات، بۆیە ئەمە گەرەنتی نییە. بەراوردەکە لەسەر هەمان جۆری ناونیشان دەکرێت کە پشکنینی تەندروستی بەکاری دەهێنێت (IPv4، یان IPv6 لەگەڵ `ip_preference: ipv6`). `lightwarp status` دووبارەکان بە `(dup)` نیشان دەدات.
 * **پشکنەری endpoint** کە handshake ێکی ڕاستەقینەی WireGuard بۆ IP و پۆرتی هەڕەمەکی لە مەودای WARP دەنێرێت و ئەنجامەکان بەپێی RTT ڕیز دەکات. دەتوانێت لە کاتی دەستپێکردنیشدا بە خۆکاری کار بکات (`scan_on_start`).
 * **هەڵبژاردنەکانی دژە DPI**: بایتەکانی `reserved` ی کلاودفلێر، پاکەتی «noise» ی ئارەزوومەندانە پێش هەر handshake ێک، و endpoint و پۆرتی دڵخواز.
 * هەڵبژاردنی IPv4 یان IPv6 لەناو تونێلدا (`ip_preference: ipv6` بۆ دەرچوون بە IPv6 ی WARP). لەسەر سێرڤەرە تەنها-IPv6 ەکان، endpoint ە IPv6 ەکانی WARP بە خۆکاری بەکاردەهێنرێن.
@@ -81,6 +82,8 @@ docker run -d --name lightwarp --restart unless-stopped \
 </div>
 
 یان [`docker-compose.yml`](docker-compose.yml) بەکاربهێنە.
+
+وێنەکە `HEALTHCHECK` ێکی ناوخۆیی هەیە (`lightwarp status -q`)، بۆیە کاتێک تونێلێک تێکدەچێت، `docker ps` کۆنتەینەرەکە بە unhealthy نیشان دەدات.
 
 ### باینەری تاک و ئەندرۆید/Termux
 
@@ -124,8 +127,8 @@ requests.get("https://api.example.com", proxies={"http": p, "https": p})
 
 ```
 lightwarp run [-c config.yaml] [-n N]    start the pool
-lightwarp status                         tunnels, exit IPs, latency, traffic, RAM
-lightwarp test                           health-check every tunnel now
+lightwarp status [-q] [--min-healthy N] tunnels, exit IPs, latency, traffic, RAM
+lightwarp test [-q] [--min-healthy N]   health-check every tunnel now
 lightwarp export [list|json] [--host IP] proxy URLs
 lightwarp rotate N | replace N           new endpoint / new account for tunnel N
 lightwarp register -n 5 [--license KEY]  register accounts
@@ -156,6 +159,7 @@ tunnel:
   ip_preference: ipv6        # leave through WARP IPv6
   noise: {count: 5}          # filtered networks
 proxy: {idle_timeout: 10m, max_conns: 4096}
+unique_ip: {enabled: true}   # one exit IP per tunnel (best effort)
 memory_limit: 64MiB          # RAM cap for small VPSes/routers
 ```
 
@@ -200,9 +204,24 @@ client ──SOCKS5/HTTP──► LightWarp (one process)
 
 هەر سلۆتێک ئەکاونتێک، ئامێرێکی WireGuard لە بۆشایی بەکارهێنەردا و ستاکێکی تۆڕی gVisor ی هەیە. پرۆکسییەکان ڕاستەوخۆ لەناو ئەو ستاکەدا پەیوەندی دەکەن، بۆیە پاکەتەکان هەرگیز ناگەنە خشتەی routing ی سیستەم.
 
+## پشکنینی تەندروستی و کۆدی دەرچوون
+
+`lightwarp status` و `lightwarp test` کاتێک هەموو تونێلەکان تەندروستن بە کۆدی **٠** دەردەچن، و ئەگەر تەنانەت یەکێکیش تەندروست نەبێت (یان API بەردەست نەبێت) بە کۆدی **١**. `test` سەرەتا هەموو تونێلەکان دەپشکنێت؛ `status` دوایین ئەنجامەکان بەکاردەهێنێت، بۆیە ئەوەندە سووکە کە دەکرێت هەر چەند چرکەیەک جارێک کار پێبکرێت.
+
+<div dir="ltr">
+
+```bash
+lightwarp status -q                  # silent unless unhealthy: Docker, cron, monitoring
+lightwarp status -q --min-healthy 8  # tolerate broken tunnels as long as 8 work
+```
+
+</div>
+
+Docker کۆدی دەرچوونی ١ بە «unhealthy» دادەنێت (٢ پارێزراوە)، و ئەم فەرمانانە ڕێک ئەوە دەگەڕێننەوە. لە ڕێگەی HTTP ـیشەوە `GET /healthz?min=all` (یان `?min=8`) بە هەمان شێوە ٢٠٠ یان ٥٠٣ دەگەڕێنێتەوە.
+
 ## بڵاوکردنەوە و وەشانبەندی
 
-وەشانەکان پەیڕەوی [وەشانبەندی واتایی](https://semver.org) دەکەن و بە شێوەی تاگی git ن (`v1.2.3`). هەر بڵاوکراوەیەک هەموو باینەرییەکان، فایلی `sha256sums.txt` و وێنەی Docker بە ناوی `ghcr.io/iprodev/lightwarp:<version>` ی تێدایە (هەروەها `:<major.minor>` و `:latest`). ژمارەی وەشان لەناو باینەرییەکەدا تۆمار دەکرێت (`lightwarp version`).
+وەشانەکان پەیڕەوی [وەشانبەندی واتایی](https://semver.org) دەکەن و بە شێوەی تاگی git ن (`v1.2.3`). هەر بڵاوکراوەیەک هەموو باینەرییەکان، فایلی `sha256sums.txt` و وێنەی Docker ی تێدایە. وێنەکە هەم بە ناوی تاگی git و هەم بەبێ `v` بڵاو دەکرێتەوە: `ghcr.io/iprodev/lightwarp:v1.2.3` و `:1.2.3`، لەگەڵ `:1.2` و `:latest`. (وەشانی v0.1.1 تەنها بە `:v0.1.1`، `:0.1` و `:latest` بڵاوکرایەوە.) ژمارەی وەشان لەناو باینەرییەکەدا تۆمار دەکرێت (`lightwarp version`).
 
 * **لە وێبگەڕ یان مۆبایل:** بڕۆ بۆ *Actions → Release → Run workflow*. یەکێک لە `patch` (v0.1.0 → v0.1.1)، `minor` (→ v0.2.0) یان `major` (→ v1.0.0) هەڵبژێرە، یان وەشانی ورد وەک `v1.0.0-beta.1` بنووسە. workflow ەکە خۆی تاگەکە دروست دەکات، باینەرییەکان build دەکات و بڵاوکراوەکە بڵاو دەکاتەوە.
 * **بە git:** `git tag v0.2.0 && git push origin v0.2.0`

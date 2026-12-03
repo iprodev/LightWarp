@@ -98,13 +98,28 @@ func writeJSON(w http.ResponseWriter, code int, v any) {
 	_ = enc.Encode(v)
 }
 
-func (s *Server) healthz(w http.ResponseWriter, _ *http.Request) {
+// healthz answers 200 when at least ?min= tunnels are healthy (default 1;
+// "all" requires every tunnel), 503 otherwise.
+func (s *Server) healthz(w http.ResponseWriter, r *http.Request) {
 	st := s.Pool.Status()
+	need := 1
+	switch m := r.URL.Query().Get("min"); m {
+	case "":
+	case "all":
+		need = st.Count
+	default:
+		n, err := strconv.Atoi(m)
+		if err != nil || n < 1 {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "min must be a positive number or all"})
+			return
+		}
+		need = min(n, st.Count)
+	}
 	code := http.StatusOK
-	if st.Healthy == 0 {
+	if st.Healthy < need || st.Healthy == 0 {
 		code = http.StatusServiceUnavailable
 	}
-	writeJSON(w, code, map[string]int{"healthy": st.Healthy, "count": st.Count})
+	writeJSON(w, code, map[string]int{"healthy": st.Healthy, "count": st.Count, "required": need})
 }
 
 func (s *Server) status(w http.ResponseWriter, _ *http.Request) {
@@ -245,9 +260,16 @@ func (s *Server) metrics(w http.ResponseWriter, _ *http.Request) {
 	counter("lightwarp_rejected_connections_total", "Clients refused by proxy.max_conns.")
 	fmt.Fprintf(b, "lightwarp_rejected_connections_total %d\n", st.Rejected)
 
+	gauge("lightwarp_unique_exit_ips", "Distinct exit IPs among healthy tunnels.")
+	fmt.Fprintf(b, "lightwarp_unique_exit_ips %d\n", st.UniqueIPs)
+
 	gauge("lightwarp_tunnel_up", "1 if the tunnel is healthy.")
 	for _, ss := range st.Slots {
 		fmt.Fprintf(b, "lightwarp_tunnel_up{slot=\"%d\"} %d\n", ss.Index, boolInt(ss.Healthy))
+	}
+	gauge("lightwarp_tunnel_duplicate_ip", "1 if an older tunnel has the same exit IP.")
+	for _, ss := range st.Slots {
+		fmt.Fprintf(b, "lightwarp_tunnel_duplicate_ip{slot=\"%d\"} %d\n", ss.Index, boolInt(ss.DuplicateIP))
 	}
 	gauge("lightwarp_tunnel_latency_seconds", "Latency of the last health check.")
 	for _, ss := range st.Slots {

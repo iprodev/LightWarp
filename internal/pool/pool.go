@@ -61,6 +61,7 @@ type Pool struct {
 
 	rr        atomic.Uint64
 	failovers atomic.Uint64
+	uniqMu    sync.Mutex
 	limits    proxy.Limits
 	// failoverAfter bounds the first dial attempt on the rotating ports
 	// when another tunnel could take over.

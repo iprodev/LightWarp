@@ -49,6 +49,13 @@ type Slot struct {
 	latency   time.Duration
 	lastCheck time.Time
 
+	// unique_ip bookkeeping
+	ipSince       time.Time // when exitIP last changed
+	ipPending     bool      // a change was made; wait for the next check
+	ipChangedAt   time.Time // only checks started after this verify it
+	ipAttempts    int
+	ipGiveUpUntil time.Time
+
 	active   atomic.Int64
 	total    atomic.Uint64
 	busy     atomic.Bool // a recovery (rotate/replace) is running
@@ -178,8 +185,11 @@ type SlotStatus struct {
 	TxBytes       uint64    `json:"tx_bytes"`
 	ActiveConns   int64     `json:"active_conns"`
 	TotalConns    uint64    `json:"total_conns"`
+	DuplicateIP   bool      `json:"duplicate_ip,omitempty"` // an older tunnel has the same exit IP
 	Fails         int       `json:"fails,omitempty"`
 	Error         string    `json:"error,omitempty"`
+
+	ipSince time.Time
 }
 
 func (s *Slot) status() SlotStatus {
@@ -189,7 +199,7 @@ func (s *Slot) status() SlotStatus {
 		Healthy: s.healthy && s.tun != nil, Checked: s.checked,
 		ExitIP: s.exitIP, Colo: s.colo, Country: s.country,
 		LatencyMs: s.latency.Milliseconds(), LastCheck: s.lastCheck,
-		Fails: s.fails, Error: s.lastErr,
+		Fails: s.fails, Error: s.lastErr, ipSince: s.ipSince,
 	}
 	if s.acct != nil {
 		st.Account = s.acct.Short()

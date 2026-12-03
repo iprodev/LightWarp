@@ -144,6 +144,7 @@ func (p *Pool) checkSlot(s *Slot) {
 	if t == nil {
 		return
 	}
+	started := time.Now()
 	ctx, cancel := context.WithTimeout(p.ctx, p.cfg.Health.Timeout)
 	res, err := Trace(ctx, t.DialContext, p.cfg.Health.URL)
 	cancel()
@@ -158,15 +159,24 @@ func (p *Pool) checkSlot(s *Slot) {
 	}
 	s.lastCheck = time.Now()
 	s.checked = true
+	if started.After(s.ipChangedAt) {
+		s.ipPending = false // this check saw the tunnel after the last change
+	}
 	if err == nil {
 		recovered := !s.healthy && s.fails > 0
 		s.healthy, s.fails, s.rotations, s.lastErr = true, 0, 0, ""
+		if res.IP != s.exitIP {
+			s.ipSince = s.lastCheck
+		}
 		s.exitIP, s.colo, s.country, s.latency = res.IP, res.Colo, res.Country, res.Latency
 		s.mu.Unlock()
 		if recovered {
 			p.log.Info("tunnel recovered", "slot", s.Index, "exit_ip", res.IP, "colo", res.Colo)
 		} else {
 			p.log.Debug("health ok", "slot", s.Index, "exit_ip", res.IP, "colo", res.Colo, "latency", res.Latency)
+		}
+		if p.cfg.UniqueIP.Enabled {
+			p.enforceUniqueIP()
 		}
 		return
 	}
@@ -366,6 +376,8 @@ type Status struct {
 	Clients    int          `json:"client_conns"`
 	Rejected   uint64       `json:"rejected_conns"`
 	Failovers  uint64       `json:"failovers"`
+	UniqueIPs  int          `json:"unique_exit_ips"`
+	UniqueMode bool         `json:"unique_ip_mode"`
 	PoolSocks  string       `json:"pool_socks,omitempty"`
 	PoolHTTP   string       `json:"pool_http,omitempty"`
 	Strategy   string       `json:"strategy"`
@@ -388,6 +400,7 @@ func (p *Pool) Status() Status {
 	if st.Strategy == "" {
 		st.Strategy = "round_robin"
 	}
+	ips := map[string]bool{}
 	for _, s := range p.slots {
 		ss := s.status()
 		if ss.State == StateUp {
@@ -395,8 +408,14 @@ func (p *Pool) Status() Status {
 		}
 		if ss.Healthy {
 			st.Healthy++
+			if ss.ExitIP != "" {
+				ips[ss.ExitIP] = true
+			}
 		}
 		st.Slots = append(st.Slots, ss)
 	}
+	st.UniqueIPs = len(ips)
+	markDuplicates(st.Slots)
+	st.UniqueMode = p.cfg.UniqueIP.Enabled
 	return st
 }

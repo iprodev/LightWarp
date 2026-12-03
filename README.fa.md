@@ -45,6 +45,7 @@ LightWarp تعداد N اکانت رایگان (یا WARP+) کلادفلر را 
 * **Health check** با `/cdn-cgi/trace` که IP خروجی، دیتاسنتر، کشور و تأخیر را ثبت می‌کند. تونل خراب اول از چرخش بیرون می‌رود، بعد endpointش درجا عوض می‌شود، و در آخر اکانت رایگانش جایگزین می‌شود. اکانت‌های ایمپورتی و WARP+ هیچ‌وقت خودکار دور ریخته نمی‌شوند.
 * **Failover روی پورت‌های چرخشی**: اگر تونلِ انتخاب‌شده مرده باشد، اتصال روی تونل دیگری دوباره امتحان می‌شود، و خطاهای پشت‌سرهم به‌جای صبر تا دور بعد، فوراً یک health check راه می‌اندازند.
 * **محدودیت‌ها**: اتصال‌های بیکار، از جمله نیمه‌بسته‌ها، بعد از `proxy.idle_timeout` (۱۰ دقیقه) بسته می‌شوند، و `proxy.max_conns` (۴۰۹۶) سقف تعداد کلاینت‌های هم‌زمان است.
+* **IP خروجی یکتا** (`unique_ip.enabled`، به‌طور پیش‌فرض خاموش): اگر دو تونل سالم یک IP خروجی داشته باشند، تونلی که زودتر آن IP را گرفته نگهش می‌دارد و دیگری عوض می‌شود: اول با endpoint جدید، و برای اکانت‌های رایگان بعد با یک اکانت یدکی یا تازه‌ثبت‌شده. بعد از `unique_ip.attempts` (۴) بار تغییر، IP تکراری را نگه می‌دارد و ۳۰ دقیقه بعد دوباره امتحان می‌کند. WARP اغلب IPv4 خروجی را بین اکانت‌ها مشترک می‌کند، پس این کار تضمینی نیست. مقایسه روی همان نوع آدرسی انجام می‌شود که health check استفاده می‌کند (IPv4، یا IPv6 با `ip_preference: ipv6`). `lightwarp status` موارد تکراری را با `(dup)` نشان می‌دهد.
 * **اسکنر endpoint** که به IP و پورت‌های تصادفی در رنج‌های WARP یک handshake واقعی WireGuard می‌فرستد و نتیجه‌ها را بر اساس RTT مرتب می‌کند. می‌تواند هنگام شروع هم خودکار اجرا شود (`scan_on_start`).
 * **گزینه‌های ضد DPI**: بایت‌های `reserved` کلادفلر، بسته‌های «نویز» اختیاری قبل از هر handshake، و endpoint و پورت دلخواه.
 * انتخاب IPv4 یا IPv6 داخل تونل (`ip_preference: ipv6` برای خروج با IPv6 وارپ). روی سرورهای فقط-IPv6، endpointهای IPv6 وارپ خودکار استفاده می‌شوند.
@@ -81,6 +82,8 @@ docker run -d --name lightwarp --restart unless-stopped \
 </div>
 
 یا از [`docker-compose.yml`](docker-compose.yml) استفاده کنید.
+
+ایمیج یک `HEALTHCHECK` داخلی دارد (`lightwarp status -q`)، پس وقتی یک تونل از کار بیفتد، `docker ps` کانتینر را unhealthy نشان می‌دهد.
 
 ### باینری تکی و اندروید/Termux
 
@@ -124,8 +127,8 @@ requests.get("https://api.example.com", proxies={"http": p, "https": p})
 
 ```
 lightwarp run [-c config.yaml] [-n N]    اجرای استخر
-lightwarp status                         وضعیت تونل‌ها، IP خروجی، تأخیر، ترافیک، رم
-lightwarp test                           health check همه‌ی تونل‌ها همین حالا
+lightwarp status [-q] [--min-healthy N] وضعیت تونل‌ها، IP خروجی، تأخیر، ترافیک، رم
+lightwarp test [-q] [--min-healthy N]   health check همه‌ی تونل‌ها همین حالا
 lightwarp export [list|json] [--host IP] لیست آدرس پروکسی‌ها
 lightwarp rotate N | replace N           endpoint یا اکانت جدید برای تونل N
 lightwarp register -n 5 [--license KEY]  ثبت اکانت
@@ -156,6 +159,7 @@ tunnel:
   ip_preference: ipv6        # خروج با IPv6 وارپ
   noise: {count: 5}          # برای شبکه‌های فیلترشده
 proxy: {idle_timeout: 10m, max_conns: 4096}
+unique_ip: {enabled: true}   # یک IP خروجی برای هر تونل (بدون تضمین)
 memory_limit: 64MiB          # سقف رم برای VPS یا روتر کوچک
 ```
 
@@ -213,9 +217,24 @@ scripts/build-release.sh v0.1.0             # ساخت همه‌ی باینری�
 
 </div>
 
+## Health check و کد خروج
+
+`lightwarp status` و `lightwarp test` وقتی همه‌ی تونل‌ها سالم باشند با کد **۰** خارج می‌شوند، و اگر حتی یکی سالم نباشد (یا API در دسترس نباشد) با کد **۱**. دستور `test` اول همه‌ی تونل‌ها را چک می‌کند؛ `status` از آخرین نتیجه‌ها استفاده می‌کند، پس آن‌قدر سبک است که بشود هر چند ثانیه اجرایش کرد.
+
+<div dir="ltr">
+
+```bash
+lightwarp status -q                  # فقط وقتی مشکل هست چیزی چاپ می‌کند: Docker، cron، مانیتورینگ
+lightwarp status -q --min-healthy 8  # تا وقتی ۸ تونل سالم باشند، سالم حساب می‌شود
+```
+
+</div>
+
+Docker کد خروج ۱ را «unhealthy» حساب می‌کند (کد ۲ رزرو است)، و این دستورها دقیقاً همین را برمی‌گردانند. از طریق HTTP هم `GET /healthz?min=all` (یا `?min=8`) به همین شکل ۲۰۰ یا ۵۰۳ برمی‌گرداند.
+
 ## انتشار و نسخه‌بندی
 
-نسخه‌ها از [نسخه‌بندی معنایی](https://semver.org) پیروی می‌کنند و به شکل تگ git هستند (`v1.2.3`). هر انتشار همه‌ی باینری‌ها، فایل `sha256sums.txt` و ایمیج Docker با نام `ghcr.io/iprodev/lightwarp:<version>` را دارد (همچنین `:<major.minor>` و `:latest`). شماره‌ی نسخه داخل باینری ثبت می‌شود (`lightwarp version`).
+نسخه‌ها از [نسخه‌بندی معنایی](https://semver.org) پیروی می‌کنند و به شکل تگ git هستند (`v1.2.3`). هر انتشار همه‌ی باینری‌ها، فایل `sha256sums.txt` و ایمیج Docker را دارد. ایمیج هم با نام تگ git و هم بدون `v` منتشر می‌شود: `ghcr.io/iprodev/lightwarp:v1.2.3` و `:1.2.3`، به‌علاوه‌ی `:1.2` و `:latest`. (نسخه‌ی v0.1.1 فقط با `:v0.1.1`، `:0.1` و `:latest` منتشر شد.) شماره‌ی نسخه داخل باینری ثبت می‌شود (`lightwarp version`).
 
 * **از مرورگر یا گوشی:** به *Actions → Release → Run workflow* بروید. یکی از `patch` (v0.1.0 → v0.1.1)، `minor` (→ v0.2.0) یا `major` (→ v1.0.0) را انتخاب کنید، یا نسخه‌ی دقیق مثل `v1.0.0-beta.1` را بنویسید. workflow خودش تگ را می‌سازد، باینری‌ها را build می‌کند و release را منتشر می‌کند.
 * **با git:** `git tag v0.2.0 && git push origin v0.2.0`

@@ -86,13 +86,14 @@ type Config struct {
 	SocksBasePort int `yaml:"socks_base_port"`
 	HTTPBasePort  int `yaml:"http_base_port"`
 
-	Pool   PoolConfig   `yaml:"pool"`
-	Proxy  ProxyConfig  `yaml:"proxy"`
-	Auth   AuthConfig   `yaml:"auth"`
-	API    APIConfig    `yaml:"api"`
-	Warp   WarpConfig   `yaml:"warp"`
-	Tunnel TunnelConfig `yaml:"tunnel"`
-	Health HealthConfig `yaml:"health"`
+	Pool     PoolConfig     `yaml:"pool"`
+	UniqueIP UniqueIPConfig `yaml:"unique_ip"`
+	Proxy    ProxyConfig    `yaml:"proxy"`
+	Auth     AuthConfig     `yaml:"auth"`
+	API      APIConfig      `yaml:"api"`
+	Warp     WarpConfig     `yaml:"warp"`
+	Tunnel   TunnelConfig   `yaml:"tunnel"`
+	Health   HealthConfig   `yaml:"health"`
 }
 
 type PoolConfig struct {
@@ -100,6 +101,21 @@ type PoolConfig struct {
 	HTTP     string `yaml:"http"`
 	Strategy string `yaml:"strategy"`
 }
+
+// UniqueIPConfig makes sure no two healthy tunnels share an exit IP.
+type UniqueIPConfig struct {
+	Enabled bool `yaml:"enabled"`
+	// Attempts per tunnel before a duplicate is accepted (retried after
+	// UniqueIPCooldown).
+	Attempts int `yaml:"attempts"`
+	// ReplaceAccounts allows swapping a free account for a spare or new one
+	// when changing the endpoint does not give a new IP.
+	ReplaceAccounts bool `yaml:"replace_accounts"`
+}
+
+// UniqueIPCooldown is how long LightWarp leaves a duplicate alone after
+// running out of attempts.
+const UniqueIPCooldown = 30 * time.Minute
 
 type ProxyConfig struct {
 	IdleTimeout time.Duration `yaml:"idle_timeout"`
@@ -166,6 +182,7 @@ func Default() *Config {
 		SocksBasePort: 40001,
 		HTTPBasePort:  0,
 		Pool:          PoolConfig{Socks: "127.0.0.1:40000", HTTP: "127.0.0.1:41000", Strategy: "round_robin"},
+		UniqueIP:      UniqueIPConfig{Attempts: 4, ReplaceAccounts: true},
 		Proxy:         ProxyConfig{IdleTimeout: 10 * time.Minute, MaxConns: 4096},
 		API:           APIConfig{Listen: "127.0.0.1:9090"},
 		Warp: WarpConfig{
@@ -254,6 +271,9 @@ func (c *Config) Validate() error {
 	if c.Tunnel.MTU < 576 || c.Tunnel.MTU > 1500 {
 		return fmt.Errorf("tunnel.mtu must be between 576 and 1500 (got %d)", c.Tunnel.MTU)
 	}
+	if c.UniqueIP.Attempts < 1 || c.UniqueIP.Attempts > 50 {
+		return errors.New("unique_ip.attempts must be between 1 and 50")
+	}
 	if c.Proxy.IdleTimeout < 0 || c.Proxy.MaxConns < 0 {
 		return errors.New("proxy.idle_timeout and proxy.max_conns must not be negative")
 	}
@@ -318,6 +338,11 @@ pool:                     # shared ports that spread connections over all health
   socks: 127.0.0.1:40000  # "" disables
   http: 127.0.0.1:41000   # "" disables
   strategy: round_robin   # round_robin | random | least_conn | sticky (same client IP -> same tunnel)
+
+unique_ip:                # give every tunnel its own exit IP (best effort)
+  enabled: false
+  attempts: 4             # changes per tunnel before accepting a duplicate (retried after 30m)
+  replace_accounts: true  # may swap free accounts for spare/new ones to get a different IP
 
 proxy:
   idle_timeout: 10m       # close connections without traffic for this long (0 = never)

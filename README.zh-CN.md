@@ -39,6 +39,7 @@ LightWarp 把 N 个免费（或 WARP+）Cloudflare WARP 账户变成 N 个 SOCKS
 * **健康检查**通过 `/cdn-cgi/trace` 记录出口 IP、机房、国家和延迟。出问题的隧道会先退出轮换，然后原地切换 endpoint，最后替换其免费账户。导入的账户和 WARP+ 账户永远不会被自动丢弃。
 * **轮换端口故障转移**：如果选中的隧道已失效，连接会改用另一条隧道重试；连续失败会立即触发健康检查，而不是等到下一轮。
 * **限制**：空闲连接（包括半关闭的连接）在 `proxy.idle_timeout`（10 分钟）后关闭，`proxy.max_conns`（4096）限制并发客户端数量。
+* **唯一出口 IP**（`unique_ip.enabled`，默认关闭）：当两条健康的隧道报告相同的出口 IP 时，先拿到该 IP 的隧道保留它，另一条会被更换：先换 endpoint，对免费账户再换成备用或新注册的账户。尝试 `unique_ip.attempts`（4）次后会暂时保留重复的 IP，30 分钟后再试。WARP 经常让多个账户共用出口 IPv4，所以这只是尽力而为。比较使用的是健康检查所用的地址族（IPv4；设置 `ip_preference: ipv6` 时为 IPv6）。`lightwarp status` 会用 `(dup)` 标出重复项。
 * **Endpoint 扫描器**：向 WARP 地址段内随机的 IP 和端口发送真实的 WireGuard 握手，并按握手 RTT 排序。也可以在启动时自动运行（`scan_on_start`）。
 * **抗 DPI 选项**：Cloudflare 的 `reserved` 字节、每次握手前可选的“噪声”垃圾包、自定义 endpoint 和端口。
 * 隧道内的 IPv4/IPv6 优先级（设置 `ip_preference: ipv6` 即可通过 WARP IPv6 出口）。在仅有 IPv6 的服务器上会自动使用 WARP 的 IPv6 endpoint。
@@ -67,6 +68,8 @@ docker run -d --name lightwarp --restart unless-stopped \
 ```
 
 也可以使用 [`docker-compose.yml`](docker-compose.yml)。
+
+镜像内置了 `HEALTHCHECK`（`lightwarp status -q`），隧道出问题时 `docker ps` 会把容器显示为 unhealthy。
 
 ### 单个二进制 / Android Termux
 
@@ -106,8 +109,8 @@ await fetch("https://ifconfig.co", { agent });
 
 ```
 lightwarp run [-c config.yaml] [-n N]    启动代理池
-lightwarp status                         隧道状态、出口 IP、延迟、流量、内存
-lightwarp test                           立即对所有隧道做健康检查
+lightwarp status [-q] [--min-healthy N] 隧道状态、出口 IP、延迟、流量、内存
+lightwarp test [-q] [--min-healthy N]   立即对所有隧道做健康检查
 lightwarp export [list|json] [--host IP] 输出代理地址
 lightwarp rotate N | replace N           为隧道 N 更换 endpoint / 账户
 lightwarp register -n 5 [--license KEY]  注册账户
@@ -134,6 +137,7 @@ tunnel:
   ip_preference: ipv6        # 通过 WARP IPv6 出口
   noise: {count: 5}          # 受限网络
 proxy: {idle_timeout: 10m, max_conns: 4096}
+unique_ip: {enabled: true}   # 每条隧道一个出口 IP（尽力而为）
 memory_limit: 64MiB          # 小型 VPS/路由器的内存上限
 ```
 
@@ -168,9 +172,20 @@ client ──SOCKS5/HTTP──► LightWarp (one process)
 
 每个槽位拥有一个账户、一个用户态 WireGuard 设备和一个 gVisor 网络栈。代理前端直接在该网络栈内建立连接，数据包从不经过主机的路由表。
 
+## 健康检查与退出码
+
+所有隧道都健康时，`lightwarp status` 和 `lightwarp test` 以 **0** 退出；只要有一条不健康（或无法连接 API）就以 **1** 退出。`test` 会先检查所有隧道；`status` 使用最近一次的结果，开销很小，可以每隔几秒运行一次。
+
+```bash
+lightwarp status -q                  # 只在不健康时输出：适用于 Docker、cron、监控
+lightwarp status -q --min-healthy 8  # 只要有 8 条隧道可用就算健康
+```
+
+Docker 把退出码 1 视为 unhealthy（2 为保留值），这些命令返回的正是 1。通过 HTTP，`GET /healthz?min=all`（或 `?min=8`）同样返回 200 或 503。
+
 ## 发布与版本管理
 
-版本遵循[语义化版本](https://semver.org)，以 git 标签表示（`v1.2.3`）。每次发布都包含全部二进制文件、`sha256sums.txt`，以及 Docker 镜像 `ghcr.io/iprodev/lightwarp:<version>`（同时更新 `:<major.minor>` 和 `:latest`）。版本号会编译进二进制文件（`lightwarp version`）。
+版本遵循[语义化版本](https://semver.org)，以 git 标签表示（`v1.2.3`）。每次发布都包含全部二进制文件、`sha256sums.txt` 和 Docker 镜像。镜像同时以 git 标签名和去掉 `v` 的形式发布：`ghcr.io/iprodev/lightwarp:v1.2.3` 和 `:1.2.3`，另有 `:1.2` 和 `:latest`。（v0.1.1 只发布了 `:v0.1.1`、`:0.1` 和 `:latest`。）版本号会编译进二进制文件（`lightwarp version`）。
 
 * **在浏览器或手机上：** 打开 *Actions → Release → Run workflow*，选择 `patch`（v0.1.0 → v0.1.1）、`minor`（→ v0.2.0）或 `major`（→ v1.0.0），或者直接填写精确版本，例如 `v1.0.0-beta.1`。工作流会自动创建标签、编译并发布。
 * **使用 git：** `git tag v0.2.0 && git push origin v0.2.0`

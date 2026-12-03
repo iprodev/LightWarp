@@ -6,9 +6,11 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 	"text/tabwriter"
 	"time"
@@ -52,6 +54,17 @@ func newAPIClient(args []string, name string, extra ...func(*flag.FlagSet)) (*ap
 		return nil, nil, errors.New("api.listen is empty; enable the API to use this command")
 	}
 	if !strings.Contains(a.base, "://") {
+		// api.listen 0.0.0.0:9090 (Docker) is reached on loopback.
+		if host, port, err := net.SplitHostPort(a.base); err == nil {
+			if ip := net.ParseIP(host); host == "" || ip != nil && ip.IsUnspecified() {
+				if ip != nil && ip.To4() == nil {
+					host = "::1"
+				} else {
+					host = "127.0.0.1"
+				}
+				a.base = net.JoinHostPort(host, port)
+			}
+		}
 		a.base = "http://" + a.base
 	}
 	return a, pos, nil
@@ -108,6 +121,11 @@ func printStatus(st pool.Status) {
 		fmt.Printf("rotating pool: socks5=%s http=%s strategy=%s failovers=%d\n", dash(st.PoolSocks), dash(st.PoolHTTP), st.Strategy, st.Failovers)
 	}
 	fmt.Printf("clients: %d open, %d refused by proxy.max_conns\n", st.Clients, st.Rejected)
+	mode := "off"
+	if st.UniqueMode {
+		mode = "on"
+	}
+	fmt.Printf("exit IPs: %d unique of %d healthy tunnels (unique_ip %s)\n", st.UniqueIPs, st.Healthy, mode)
 	fmt.Println()
 	tw := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
 	fmt.Fprintln(tw, "#\tSOCKS5\tSTATE\tHEALTH\tEXIT IP\tCOLO\tLATENCY\tENDPOINT\tCONNS\tRX/TX\tACCOUNT")
@@ -124,7 +142,7 @@ func printStatus(st pool.Status) {
 			lat = fmt.Sprintf("%dms", s.LatencyMs)
 		}
 		fmt.Fprintf(tw, "%d\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%d/%d\t%s/%s\t%s\n",
-			s.Index, dash(s.Socks), s.State, health, dash(s.ExitIP), dash(s.Colo), lat, dash(s.Endpoint),
+			s.Index, dash(s.Socks), s.State, health, exitIP(s), dash(s.Colo), lat, dash(s.Endpoint),
 			s.ActiveConns, s.TotalConns, humanBytes(s.RxBytes), humanBytes(s.TxBytes), dash(s.Account))
 	}
 	tw.Flush()
@@ -142,8 +160,41 @@ func dash(s string) string {
 	return s
 }
 
+// healthOpts are shared by status and test.
+type healthOpts struct {
+	quiet      bool
+	minHealthy int
+}
+
+func (o *healthOpts) flags(fs *flag.FlagSet) {
+	fs.BoolVar(&o.quiet, "q", false, "print nothing unless unhealthy (for Docker/cron healthchecks)")
+	fs.BoolVar(&o.quiet, "quiet", false, "same as -q")
+	fs.IntVar(&o.minHealthy, "min-healthy", 0, "healthy tunnels required for exit code 0 (0 = all)")
+}
+
+// verdict turns a status into the exit code: 0 when enough tunnels are
+// healthy, 1 otherwise (Docker treats 1 as unhealthy; 2 is reserved).
+func verdict(st pool.Status, o healthOpts) error {
+	need := st.Count
+	if o.minHealthy > 0 && o.minHealthy < need {
+		need = o.minHealthy
+	}
+	if st.Healthy >= need && need > 0 {
+		return nil
+	}
+	var bad []string
+	for _, s := range st.Slots {
+		if !s.Healthy {
+			bad = append(bad, "#"+strconv.Itoa(s.Index))
+		}
+	}
+	return &exitStatus{code: 1, msg: fmt.Sprintf("unhealthy: %d of %d tunnels healthy, %d required (not healthy: %s)",
+		st.Healthy, st.Count, need, strings.Join(bad, " "))}
+}
+
 func cmdStatus(args []string) error {
-	c, _, err := newAPIClient(args, "status")
+	var o healthOpts
+	c, _, err := newAPIClient(args, "status", o.flags)
 	if err != nil {
 		return err
 	}
@@ -151,22 +202,29 @@ func cmdStatus(args []string) error {
 	if err := c.do(http.MethodGet, "/api/status", &st); err != nil {
 		return err
 	}
-	printStatus(st)
-	return nil
+	if !o.quiet {
+		printStatus(st)
+	}
+	return verdict(st, o)
 }
 
 func cmdTest(args []string) error {
-	c, _, err := newAPIClient(args, "test")
+	var o healthOpts
+	c, _, err := newAPIClient(args, "test", o.flags)
 	if err != nil {
 		return err
 	}
-	fmt.Fprintln(os.Stderr, "checking every tunnel...")
+	if !o.quiet {
+		fmt.Fprintln(os.Stderr, "checking every tunnel...")
+	}
 	var st pool.Status
 	if err := c.do(http.MethodPost, "/api/check", &st); err != nil {
 		return err
 	}
-	printStatus(st)
-	return nil
+	if !o.quiet {
+		printStatus(st)
+	}
+	return verdict(st, o)
 }
 
 func cmdExport(args []string) error {
@@ -210,4 +268,11 @@ func cmdSlotAction(action string, args []string) error {
 	}
 	fmt.Printf("tunnel %d: state=%s endpoint=%s account=%s\n", ss.Index, ss.State, dash(ss.Endpoint), dash(ss.Account))
 	return nil
+}
+
+func exitIP(s pool.SlotStatus) string {
+	if s.DuplicateIP {
+		return dash(s.ExitIP) + " (dup)"
+	}
+	return dash(s.ExitIP)
 }

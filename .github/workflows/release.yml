@@ -154,9 +154,11 @@ jobs:
           PRERELEASE: ${{ needs.version.outputs.prerelease }}
         run: |
           img="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/lightwarp"
-          tags="${img}:${TAG}"
+          v="${TAG#v}"
+          # Same name as the git tag (v1.2.3) and the usual Docker form (1.2.3).
+          tags="${img}:${TAG},${img}:${v}"
           if [ "$PRERELEASE" != true ]; then
-            v="${TAG#v}"; tags="${tags},${img}:${v%.*},${img}:latest"
+            tags="${tags},${img}:${v%.*},${img}:latest"
           fi
           echo "tags=$tags" >> "$GITHUB_OUTPUT"
       - uses: docker/build-push-action@v6
