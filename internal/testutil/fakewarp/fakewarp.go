@@ -12,6 +12,7 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -134,6 +135,21 @@ func serveInside(vnet *wg.VNet, exitIPFor func(string) string) (*http.Server, er
 			if _, err := w.Write(buf); err != nil {
 				return
 			}
+		}
+	})
+	mux.HandleFunc("/stream", func(w http.ResponseWriter, r *http.Request) {
+		n, _ := strconv.ParseInt(r.URL.Query().Get("bytes"), 10, 64)
+		if n <= 0 || n > 64<<30 {
+			n = 64 << 20
+		}
+		w.Header().Set("Content-Length", strconv.FormatInt(n, 10))
+		buf := make([]byte, 64<<10)
+		for n > 0 {
+			k := min(int64(len(buf)), n)
+			if _, err := w.Write(buf[:k]); err != nil {
+				return
+			}
+			n -= k
 		}
 	})
 	mux.HandleFunc("/sink", func(w http.ResponseWriter, r *http.Request) {

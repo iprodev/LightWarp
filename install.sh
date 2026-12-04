@@ -13,6 +13,8 @@ BIN="/usr/local/bin/lightwarp"
 CONF_DIR="/etc/lightwarp"
 DATA_DIR="/var/lib/lightwarp"
 UNIT="/etc/systemd/system/lightwarp.service"
+SYSCTL_CONF="/etc/sysctl.d/60-lightwarp.conf"
+UDP_BUFFER_LIMIT=4194304
 
 COUNT=4
 LISTEN="127.0.0.1"
@@ -25,6 +27,7 @@ VERSION="latest"
 LOCAL_BIN=""
 UNINSTALL=0
 PURGE=0
+TUNE_SYSCTL=1
 
 c_green=$'\033[32m'; c_yellow=$'\033[33m'; c_red=$'\033[31m'; c_off=$'\033[0m'
 info() { echo "${c_green}==>${c_off} $*"; }
@@ -43,6 +46,8 @@ Usage: install.sh [options]
                      only behind a firewall that protects the ports)
   --version vX.Y.Z   install a specific release (default: latest)
   --binary PATH      install a local binary instead of downloading
+  --no-sysctl        do not raise the kernel's UDP buffer limits (net.core.rmem_max
+                     and wmem_max; small buffers drop bursts and slow transfers)
   --uninstall        remove the service and binary (keeps ${DATA_DIR})
   --purge            with --uninstall: also delete config and accounts
   -y, --yes          accepted for compatibility (the installer never prompts)
@@ -59,6 +64,7 @@ while [ $# -gt 0 ]; do
     --open) OPEN=1; shift ;;
     --version) VERSION="$2"; shift 2 ;;
     --binary) LOCAL_BIN="$2"; shift 2 ;;
+    --no-sysctl) TUNE_SYSCTL=0; shift ;;
     --uninstall) UNINSTALL=1; shift ;;
     --purge) PURGE=1; shift ;;
     -y|--yes) shift ;;
@@ -76,7 +82,7 @@ if [ "$UNINSTALL" -eq 1 ]; then
     systemctl disable --now lightwarp.service || true
     rm -f "$UNIT"; systemctl daemon-reload
   fi
-  rm -f "$BIN"
+  rm -f "$BIN" "$SYSCTL_CONF"
   if [ "$PURGE" -eq 1 ]; then
     rm -rf "$CONF_DIR" "$DATA_DIR"
     userdel lightwarp 2>/dev/null || true
@@ -188,6 +194,27 @@ else
     warn "proxies listen on ${LISTEN} without a password (--open); make sure a firewall protects the ports"
   fi
 fi
+
+# The kernel's default UDP buffers (~208 KiB) overflow on bursts of WireGuard
+# and QUIC packets; every drop slows TCP inside the tunnel down. Only raise
+# limits that are lower than ours, so a bigger value set elsewhere stays.
+tune_udp_buffers() {
+  local key cur lines=""
+  for key in rmem_max wmem_max; do
+    cur="$(cat "/proc/sys/net/core/${key}" 2>/dev/null)" || return 0
+    [[ "$cur" =~ ^[0-9]+$ ]] || return 0
+    if [ "$cur" -lt "$UDP_BUFFER_LIMIT" ]; then lines+="net.core.${key} = ${UDP_BUFFER_LIMIT}"$'\n'; fi
+  done
+  [ -n "$lines" ] || return 0
+  printf '# Written by the LightWarp installer: room for bursts of tunnel packets.\n%s' "$lines" > "$SYSCTL_CONF"
+  if sysctl -q -p "$SYSCTL_CONF" >/dev/null 2>&1; then
+    info "raised the UDP buffer limits to 4 MiB (${SYSCTL_CONF})"
+  else
+    rm -f "$SYSCTL_CONF"
+    warn "could not raise the UDP buffer limits (a container?); transfers may be slower. See: lightwarp doctor"
+  fi
+}
+if [ "$TUNE_SYSCTL" -eq 1 ]; then tune_udp_buffers; fi
 
 if [ "$HAVE_SYSTEMD" -eq 0 ]; then
   warn "systemd not found; start it yourself:  ${BIN} run -c ${CONF_DIR}/config.yaml"

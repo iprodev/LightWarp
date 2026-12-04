@@ -234,7 +234,7 @@ func TestConfigAndAccounts(t *testing.T) {
 func TestRunOrder(t *testing.T) {
 	cfg := config.Default()
 	rs := Run(context.Background(), Options{Config: cfg, Timeout: 300 * time.Millisecond, NTPServer: silentUDP(t), TimeURL: "http://" + silentTCP(t)})
-	want := []string{"config", "accounts", "clock", "dns", "udp/wireguard", "quic/masque", "warp api", "service"}
+	want := []string{"config", "accounts", "clock", "dns", "udp/wireguard", "quic/masque", "udp buffers", "warp api", "service"}
 	for i, w := range want {
 		if rs[i].Check != w {
 			t.Fatalf("result %d is %s, want %s", i, rs[i].Check, w)
@@ -242,5 +242,27 @@ func TestRunOrder(t *testing.T) {
 	}
 	if Failed(rs) {
 		t.Fatalf("nothing should fail when checks are skipped: %+v", rs)
+	}
+}
+
+// Small kernel UDP buffer limits are reported with the sysctl that fixes them.
+func TestUDPBuffers(t *testing.T) {
+	limits := func(r, s int, ok bool) Options {
+		return Options{BufferLimits: func() (int, int, bool) { return r, s, ok }}
+	}
+	r := checkUDPBuffers(context.Background(), limits(212992, 212992, true))
+	if r.Level != Warn || !strings.Contains(r.Detail, "rmem_max 208 KiB") ||
+		!strings.Contains(r.Hint, "net.core.rmem_max=4194304 net.core.wmem_max=4194304") {
+		t.Fatalf("stock limits: %+v", r)
+	}
+	if r := checkUDPBuffers(context.Background(), limits(4<<20, 212992, true)); r.Level != Warn {
+		t.Fatalf("small send limit: %+v", r)
+	}
+	r = checkUDPBuffers(context.Background(), limits(4<<20, 7500000, true))
+	if r.Level != OK || r.Detail != "net.core.rmem_max 4 MiB, wmem_max 7.2 MiB" {
+		t.Fatalf("raised limits: %+v", r)
+	}
+	if r := checkUDPBuffers(context.Background(), limits(0, 0, false)); r.Level != Skip {
+		t.Fatalf("unknown limits: %+v", r)
 	}
 }

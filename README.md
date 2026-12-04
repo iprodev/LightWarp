@@ -4,7 +4,7 @@
 
 [![CI](https://github.com/iprodev/LightWarp/actions/workflows/ci.yml/badge.svg)](https://github.com/iprodev/LightWarp/actions/workflows/ci.yml) [![Release](https://img.shields.io/github/v/release/iprodev/LightWarp?sort=semver)](https://github.com/iprodev/LightWarp/releases/latest) [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-**English** · [فارسی](README.fa.md) · [کوردی](README.ckb.md) · [中文](README.zh-CN.md)
+**English** · [فارسی](README.fa.md) · [کوردی](README.ckb.md) · [中文](README.zh-CN.md) · [Русский](README.ru.md)
 
 LightWarp turns N free (or WARP+) Cloudflare WARP accounts into N SOCKS5/HTTP
 proxies, each leaving through its own WARP tunnel, plus one rotating port that
@@ -27,12 +27,12 @@ parallel 2 MiB downloads per tunnel at the same time.
 
 | Tunnels | Transport | Idle RSS | Peak RSS under load | Anonymous memory when idle |
 |--------:|-----------|---------:|--------------------:|---------------------------:|
-| 1       | WireGuard | 17 MB    | 20 MB               | 3.3 MB                     |
-| 12      | WireGuard | 21 MB    | 32 MB               | 7.3 MB                     |
-| 50      | WireGuard | 30 MB    | 82 MB               | 16 MB                      |
-| 1       | MASQUE    | 18 MB    | 20 MB               | 3.5 MB                     |
-| 12      | MASQUE    | 22 MB    | 37 MB               | 7.6 MB                     |
-| 50      | MASQUE    | 31 MB    | 79 MB               | 17 MB                      |
+| 1       | WireGuard | 17 MB    | 19 MB               | 3.4 MB                     |
+| 12      | WireGuard | 21 MB    | 40 MB               | 7.1 MB                     |
+| 50      | WireGuard | 30 MB    | 95 MB               | 16 MB                      |
+| 1       | MASQUE    | 18 MB    | 20 MB               | 3.4 MB                     |
+| 12      | MASQUE    | 23 MB    | 34 MB               | 7.6 MB                     |
+| 50      | MASQUE    | 32 MB    | 92 MB               | 17 MB                      |
 
 About 13 MB of that RSS is the binary's own code pages. They are file-backed,
 shared and paid once, so each extra idle tunnel costs roughly **0.3 MB**.
@@ -49,12 +49,79 @@ How it stays small:
 * **A batch-1 UDP bind.** wireguard-go's default bind pre-allocates
   128 × 64 KiB receive buffers per socket. LightWarp's own bind keeps one.
 * **Low-memory wireguard-go constants**, the same idea as WireGuard's iOS
-  build: 2 KiB packet buffers instead of 64 KiB, and at most 1024 per tunnel.
+  build: 2 KiB packet buffers instead of 64 KiB, and at most 256 per tunnel.
   See [`third_party/wireguard-go/LIGHTWARP.md`](third_party/wireguard-go/LIGHTWARP.md).
 * **A tuned gVisor stack.** TCP buffers start at 128 KiB, auto-tune up to a
   configurable cap (`tcp_buffer_max`), and pooled 16 KiB relay buffers are reused.
 * **GC tuning plus a memory janitor** that hands freed memory back to the OS
   after traffic bursts (`gc_percent`, `memory_trim`, `memory_limit`).
+
+## Speed and CPU: WireGuard vs MASQUE
+
+Measured with [`tools/bench`](tools/bench) against the local fake WARP edges:
+4 tunnels, traffic through the per-tunnel SOCKS5 ports. LightWarp is pinned
+to one core of a 2-vCPU VM (Intel Xeon 2.1 GHz, Linux amd64), and the fake
+edge and the client share the other core. Each test moves 512 MiB (the
+parallel one 16 × 128 MiB). The table shows the median of 4 runs per
+transport, taken in alternating passes so that drift of the VM affects both;
+single runs were up to 17% off the median.
+
+| | WireGuard | MASQUE |
+|---|---:|---:|
+| Download, 1 connection | 835 Mbit/s | 444 Mbit/s |
+| Upload, 1 connection | 750 Mbit/s | 357 Mbit/s |
+| Download, 4 tunnels × 4 connections | 836 Mbit/s | 567 Mbit/s |
+| CPU time per GiB, download | 8.3 s | 15.4 s |
+| CPU time per GiB, upload | 10.6 s | 20.0 s |
+| CPU time per GiB, 4 × 4 download | 9.0 s | 13.5 s |
+| CPU at a steady 100 Mbit/s download | 12 % | 21 % |
+| Peak RSS during the tests | 32 MB | 35 MB |
+| Idle CPU | 0.02 % | 0.00 % |
+| Idle RSS | 17.7 MB | 19.2 MB |
+
+CPU numbers are LightWarp's own, in percent of one core.
+
+* **WireGuard is faster and needs less CPU.** MASQUE needs 1.5–1.9× the CPU
+  per byte. QUIC does more work per packet in user space than WireGuard
+  (acknowledgements, loss detection, pacing and an extra copy of every
+  datagram), and its congestion control runs on top of the TCP inside the
+  tunnel.
+* **Idle tunnels cost next to no CPU**, and idle RAM is nearly the same with
+  both transports. Under load, RSS mostly holds data waiting for the slower
+  side, here the client (at most `tcp_buffer_max` per connection), and it
+  falls back after the transfer.
+* CPU time per GiB is LightWarp's own cost: one fully busy core is enough for
+  about 1040 Mbit/s of WireGuard download or 560 Mbit/s of MASQUE.
+  The speeds in the table are lower because LightWarp's core was not always
+  the bottleneck: in the download tests the other core (fake edge and client)
+  was at least as busy.
+* Over the Internet, your connection and Cloudflare usually set the speed.
+  Use WireGuard where it works, and MASQUE where UDP or WireGuard is blocked
+  or throttled.
+
+Run it yourself (Linux with `taskset` and at least 2 cores):
+
+```bash
+go build -o /tmp/lightwarp ./cmd/lightwarp
+go run ./tools/bench -bin /tmp/lightwarp -transports wireguard,masque,masque,wireguard -rounds 2
+```
+
+### UDP buffers
+
+The kernel's default UDP buffers (about 208 KiB) overflow when a few TCP
+flows send bursts through one tunnel, and every dropped packet slows TCP
+down. LightWarp asks for 2 MiB. Without root, Linux caps that at
+`net.core.rmem_max`/`wmem_max`, so the installer raises both to 4 MiB
+(`--no-sysctl` skips this) and `lightwarp doctor` warns when they are lower.
+With Docker or a manual install, run this on the host:
+
+```bash
+sudo sysctl -w net.core.rmem_max=4194304 net.core.wmem_max=4194304
+```
+
+With 50 WireGuard tunnels and 4 parallel 2 MiB downloads on each, the
+default buffers dropped about 13,700 packets and the downloads took 33 s;
+with 2 MiB buffers nothing was dropped and they took 11 s.
 
 ## Features
 
@@ -92,8 +159,8 @@ How it stays small:
 * **Reload without restart**: `systemctl reload lightwarp`, `kill -HUP` or
   `lightwarp reload` applies a changed config file on the fly.
 * **`lightwarp doctor`** checks the clock, DNS (including hijacked answers),
-  UDP/WireGuard, QUIC/MASQUE, the WARP API and the running service, and says
-  what to change.
+  UDP/WireGuard, QUIC/MASQUE, the UDP buffer limits, the WARP API and the
+  running service, and says what to change.
 * **Unique exit IPs** (`unique_ip.enabled`, off by default): when two healthy
   tunnels report the same exit IP, the one that had it first keeps it and the
   other is changed, first with a new endpoint and then, for free accounts,
@@ -127,14 +194,16 @@ curl -fsSL https://raw.githubusercontent.com/iprodev/LightWarp/main/install.sh |
 ```
 
 Options: `--count 12`, `--listen 0.0.0.0`, `--user U --pass P`, `--open`,
-`--port 40001`, `--version v0.3.0`, `--uninstall [--purge]`. The service runs
+`--port 40001`, `--version v0.3.0`, `--no-sysctl`, `--uninstall [--purge]`. The service runs
 as an unprivileged `lightwarp` user with systemd sandboxing. Config lives in
 `/etc/lightwarp/config.yaml` and accounts in `/var/lib/lightwarp`.
 
 With `--listen 0.0.0.0` and no `--user/--pass`, the installer generates a
 password and prints it (`--open` skips that, for ports a firewall protects).
 On an upgrade it first checks the existing config with the new version and
-stops, without changing anything, if that version would refuse to start.
+stops, without changing anything, if that version would refuse to start. It
+also raises the kernel's UDP buffer limits to 4 MiB (see
+[UDP buffers](#udp-buffers); `--no-sysctl` skips this).
 
 Account commands (`sudo lightwarp register`, `import`, `license`, `remove`)
 are safe while the service runs: the account file is locked during changes
@@ -158,7 +227,8 @@ The container's config sets `allow_open_proxy: true`: inside a container the
 ports are only reachable where you publish them, and the examples publish on
 127.0.0.1. If you publish on a public address, mount a config with
 `auth.username`/`auth.password` and `api.token`. `docker kill -s HUP
-lightwarp` reloads the config.
+lightwarp` reloads the config. For full speed, raise the host's UDP buffer
+limits (see [UDP buffers](#udp-buffers)).
 
 ### Single binary, Android/Termux
 
@@ -281,8 +351,9 @@ helps on networks that block or throttle WireGuard.
 * The endpoint's TLS certificate is pinned to the key from the API.
 * The scanner and `scan_on_start` are for WireGuard; `lightwarp doctor`
   shows whether QUIC reaches the MASQUE edge from your network.
-* Memory is about the same as WireGuard (see the table above); the binary is
-  about 1.7 MB bigger because of the QUIC library.
+* Memory is about the same as WireGuard, but MASQUE needs 1.5–1.9× the CPU
+  per byte (see [Speed and CPU](#speed-and-cpu-wireguard-vs-masque)). The
+  binary is about 1.7 MB bigger because of the QUIC library.
 
 ## Security
 
@@ -357,6 +428,8 @@ touch the host's routing table.
 make test                                   # unit + end-to-end tests (no Cloudflare needed)
 go run ./tools/fakewarp -n 12 -dir /tmp/b   # local fake WARP edge + config (-masque: MASQUE edge)
 go run ./cmd/lightwarp run -c /tmp/b/config.yaml
+go build -o /tmp/lightwarp ./cmd/lightwarp
+go run ./tools/bench -bin /tmp/lightwarp    # speed, CPU and RAM: WireGuard vs MASQUE
 scripts/build-release.sh v0.1.0             # all release binaries into ./dist
 ```
 

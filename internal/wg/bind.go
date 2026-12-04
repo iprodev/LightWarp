@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/iprodev/LightWarp/internal/netutil"
 	"github.com/iprodev/LightWarp/third_party/wireguard-go/conn"
 )
 
@@ -73,6 +74,9 @@ func (b *LightBind) Open(port uint16) ([]conn.ReceiveFunc, uint16, error) {
 			return nil, 0, err
 		}
 	}
+	// Bursts from a few TCP flows overflow the kernel's ~208 KiB default, and
+	// every drop slows TCP inside the tunnel down.
+	netutil.SetUDPBuffers(c, netutil.UDPBuffer)
 	b.conn = c
 	actual := uint16(c.LocalAddr().(*net.UDPAddr).Port)
 	return []conn.ReceiveFunc{b.makeReceive(c)}, actual, nil

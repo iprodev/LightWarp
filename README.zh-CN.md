@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/iprodev/LightWarp/actions/workflows/ci.yml/badge.svg)](https://github.com/iprodev/LightWarp/actions/workflows/ci.yml) [![Release](https://img.shields.io/github/v/release/iprodev/LightWarp?sort=semver)](https://github.com/iprodev/LightWarp/releases/latest) [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-[English](README.md) · [فارسی](README.fa.md) · [کوردی](README.ckb.md) · **中文**
+[English](README.md) · [فارسی](README.fa.md) · [کوردی](README.ckb.md) · **中文** · [Русский](README.ru.md)
 
 **基于用户态 WireGuard 或 MASQUE（HTTP/3）的超轻量 Cloudflare WARP SOCKS5/HTTP 多代理池。**
 
@@ -16,12 +16,12 @@ LightWarp 把 N 个免费（或 WARP+）Cloudflare WARP 账户变成 N 个 SOCKS
 
 | 隧道数 | 传输方式 | 空闲 RSS | 负载下峰值 RSS | 空闲时匿名内存 |
 |------:|------|------:|------:|------:|
-| 1  | WireGuard | 17 MB | 20 MB | 3.3 MB |
-| 12 | WireGuard | 21 MB | 32 MB | 7.3 MB |
-| 50 | WireGuard | 30 MB | 82 MB | 16 MB  |
-| 1  | MASQUE    | 18 MB | 20 MB | 3.5 MB |
-| 12 | MASQUE    | 22 MB | 37 MB | 7.6 MB |
-| 50 | MASQUE    | 31 MB | 79 MB | 17 MB  |
+| 1  | WireGuard | 17 MB | 19 MB | 3.4 MB |
+| 12 | WireGuard | 21 MB | 40 MB | 7.1 MB |
+| 50 | WireGuard | 30 MB | 95 MB | 16 MB  |
+| 1  | MASQUE    | 18 MB | 20 MB | 3.4 MB |
+| 12 | MASQUE    | 23 MB | 34 MB | 7.6 MB |
+| 50 | MASQUE    | 32 MB | 92 MB | 17 MB  |
 
 其中约 13 MB 是二进制文件自身的代码页。这部分由文件映射、可共享，而且只计算一次，因此每多一条空闲隧道只增加约 **0.3 MB**。流量突发结束后，内存清理器会把释放的内存归还给操作系统，随着已关闭的连接过期，RSS 逐渐回落到空闲水平。以上数据来自一台 2 vCPU 的虚拟机；`tunnel.workers`（默认 2）限制了每条隧道的加密 goroutine 数量，因此在多核服务器上每条隧道的开销保持不变。
 
@@ -29,9 +29,50 @@ LightWarp 把 N 个免费（或 WARP+）Cloudflare WARP 账户变成 N 个 SOCKS
 
 * **单进程。** 无论有多少条隧道，都只有一个 Go 运行时、一份二进制映射和一个 API。
 * **批量为 1 的 UDP bind。** wireguard-go 默认的 bind 会为每个套接字预分配 128 × 64 KiB 的接收缓冲区，LightWarp 自己的 bind 只保留一个。
-* **低内存版 wireguard-go 常量**，思路与 WireGuard 的 iOS 版本相同：数据包缓冲区为 2 KiB 而不是 64 KiB，每条隧道最多 1024 个。详见 [`third_party/wireguard-go/LIGHTWARP.md`](third_party/wireguard-go/LIGHTWARP.md)。
+* **低内存版 wireguard-go 常量**，思路与 WireGuard 的 iOS 版本相同：数据包缓冲区为 2 KiB 而不是 64 KiB，每条隧道最多 256 个。详见 [`third_party/wireguard-go/LIGHTWARP.md`](third_party/wireguard-go/LIGHTWARP.md)。
 * **调优过的 gVisor 协议栈。** TCP 缓冲区从 128 KiB 起步，自动增长到可配置的上限（`tcp_buffer_max`）；16 KiB 的转发缓冲区通过池复用。
 * **GC 调优加内存清理器**，在流量突发后把释放的内存归还给操作系统（`gc_percent`、`memory_trim`、`memory_limit`）。
+
+## 速度与 CPU：WireGuard 对比 MASQUE
+
+使用 [`tools/bench`](tools/bench) 对接本机的模拟 WARP 节点测得：4 条隧道，流量经过每条隧道各自的 SOCKS5 端口。LightWarp 被绑定在一台 2 vCPU 虚拟机（Intel Xeon 2.1 GHz，Linux amd64）的一个核心上，模拟节点和客户端共用另一个核心。每项测试传输 512 MiB（并行测试为 16 × 128 MiB）。表中为每种传输方式 4 次运行的中位数；两种方式交替运行，使虚拟机的性能波动对两者的影响相同；单次运行与中位数的偏差最大为 17%。
+
+| | WireGuard | MASQUE |
+|---|---:|---:|
+| 下载，1 个连接 | 835 Mbit/s | 444 Mbit/s |
+| 上传，1 个连接 | 750 Mbit/s | 357 Mbit/s |
+| 下载，4 条隧道 × 4 个连接 | 836 Mbit/s | 567 Mbit/s |
+| 每 GiB 的 CPU 时间，下载 | 8.3 s | 15.4 s |
+| 每 GiB 的 CPU 时间，上传 | 10.6 s | 20.0 s |
+| 每 GiB 的 CPU 时间，4 × 4 下载 | 9.0 s | 13.5 s |
+| 以 100 Mbit/s 持续下载时的 CPU | 12 % | 21 % |
+| 测试期间的峰值 RSS | 32 MB | 35 MB |
+| 空闲 CPU | 0.02 % | 0.00 % |
+| 空闲 RSS | 17.7 MB | 19.2 MB |
+
+CPU 数据只计 LightWarp 本身，以单个核心的百分比表示。
+
+* **WireGuard 更快，也更省 CPU。** MASQUE 每字节需要 1.5–1.9 倍的 CPU：QUIC 在用户态为每个数据包做的工作比 WireGuard 多（确认、丢包检测、发送节奏控制，以及每个 datagram 多一次拷贝），而且它的拥塞控制叠加在隧道内的 TCP 之上。
+* **空闲隧道几乎不占 CPU**，两种传输方式的空闲内存也基本相同。负载下的 RSS 主要是等待较慢一方（这里是客户端）的数据（每个连接最多 `tcp_buffer_max`），传输结束后会回落。
+* 每 GiB 的 CPU 时间是 LightWarp 自身的开销：一个满载的核心大约能承载 1040 Mbit/s 的 WireGuard 下载，或 560 Mbit/s 的 MASQUE 下载。表中的速度低于这个数，因为瓶颈并不总在 LightWarp 的核心上：在下载测试中，另一个核心（模拟节点和客户端）至少同样繁忙。
+* 在真实网络中，速度通常取决于你的网络和 Cloudflare。能用 WireGuard 的地方就用 WireGuard；UDP 或 WireGuard 被封锁或限速时再用 MASQUE。
+
+自己运行（需要 Linux、`taskset` 和至少 2 个核心）：
+
+```bash
+go build -o /tmp/lightwarp ./cmd/lightwarp
+go run ./tools/bench -bin /tmp/lightwarp -transports wireguard,masque,masque,wireguard -rounds 2
+```
+
+### UDP 缓冲区
+
+内核默认的 UDP 缓冲区（约 208 KiB）在几个 TCP 流同时经由一条隧道突发发送时会溢出，而每丢一个包都会让 TCP 降速。LightWarp 会申请 2 MiB 的缓冲区。没有 root 权限时，Linux 会把它限制在 `net.core.rmem_max`/`wmem_max` 以内，因此安装脚本会把这两个值提高到 4 MiB（`--no-sysctl` 可跳过），`lightwarp doctor` 也会在它们偏低时发出警告。使用 Docker 或手动安装时，请在宿主机上运行：
+
+```bash
+sudo sysctl -w net.core.rmem_max=4194304 net.core.wmem_max=4194304
+```
+
+在 50 条 WireGuard 隧道、每条同时进行 4 个 2 MiB 下载的测试中，默认缓冲区丢弃了约 13,700 个数据包，下载耗时 33 秒；使用 2 MiB 缓冲区时没有丢包，耗时 11 秒。
 
 ## 功能
 
@@ -45,7 +86,7 @@ LightWarp 把 N 个免费（或 WARP+）Cloudflare WARP 账户变成 N 个 SOCKS
 * **默认安全**：对外开放且没有密码的代理不会启动；限制每个客户端的连接数；连续输错密码会被封禁；HTTP 请求头大小受限；处理某个客户端时出错不会拖垮其他隧道。详见[安全](#安全)。
 * **限制**：空闲连接（包括半关闭的连接）在 `proxy.idle_timeout`（10 分钟）后关闭，`proxy.max_conns`（4096）限制并发客户端数量，`proxy.max_conns_per_ip`（256）限制单个公网地址。
 * **无需重启即可重载**：`systemctl reload lightwarp`、`kill -HUP` 或 `lightwarp reload` 会即时应用修改后的配置文件。
-* **`lightwarp doctor`** 检查系统时钟、DNS（包括被劫持的应答）、UDP/WireGuard、QUIC/MASQUE、WARP API 以及正在运行的服务，并给出修改建议。
+* **`lightwarp doctor`** 检查系统时钟、DNS（包括被劫持的应答）、UDP/WireGuard、QUIC/MASQUE、UDP 缓冲区上限、WARP API 以及正在运行的服务，并给出修改建议。
 * **唯一出口 IP**（`unique_ip.enabled`，默认关闭）：当两条健康的隧道报告相同的出口 IP 时，先拿到该 IP 的隧道保留它，另一条会被更换：先换 endpoint，对免费账户再换成备用或新注册的账户。被换下的账户仍然可用，会作为备用保留；整个代理池为此每小时最多注册 `unique_ip.new_accounts_per_hour`（2）个账户。尝试 `unique_ip.attempts`（4）次后会暂时保留重复的 IP，并在 30 分钟、1 小时、2 小时……最长 12 小时后再试。WARP 经常让多个账户共用出口 IPv4，所以这只是尽力而为。比较使用的是健康检查所用的地址族（IPv4；设置 `ip_preference: ipv6` 时为 IPv6）。`lightwarp status` 会用 `(dup)` 标出重复项。
 * **Endpoint 扫描器**：向 WARP 地址段内随机的 IP 和端口发送真实的 WireGuard 握手，并按握手 RTT 排序。也可以在启动时自动运行（`scan_on_start`）。
 * **抗 DPI 选项**：Cloudflare 的 `reserved` 字节、每次握手前可选的“噪声”垃圾包、自定义 endpoint 和端口。
@@ -61,9 +102,9 @@ LightWarp 把 N 个免费（或 WARP+）Cloudflare WARP 账户变成 N 个 SOCKS
 curl -fsSL https://raw.githubusercontent.com/iprodev/LightWarp/main/install.sh | sudo bash
 ```
 
-可用选项：`--count 12`、`--listen 0.0.0.0`、`--user U --pass P`、`--open`、`--port 40001`、`--version v0.3.0`、`--uninstall [--purge]`。服务以无特权用户 `lightwarp` 运行，并启用了 systemd 沙箱。配置文件在 `/etc/lightwarp/config.yaml`，账户数据在 `/var/lib/lightwarp`。
+可用选项：`--count 12`、`--listen 0.0.0.0`、`--user U --pass P`、`--open`、`--port 40001`、`--version v0.3.0`、`--no-sysctl`、`--uninstall [--purge]`。服务以无特权用户 `lightwarp` 运行，并启用了 systemd 沙箱。配置文件在 `/etc/lightwarp/config.yaml`，账户数据在 `/var/lib/lightwarp`。
 
-使用 `--listen 0.0.0.0` 且未提供 `--user/--pass` 时，安装脚本会生成一个密码并显示出来（`--open` 则不生成，适用于有防火墙保护的端口）。升级时会先用新版本检查现有配置；如果新版本无法用该配置启动，脚本会在不做任何改动的情况下停止。
+使用 `--listen 0.0.0.0` 且未提供 `--user/--pass` 时，安装脚本会生成一个密码并显示出来（`--open` 则不生成，适用于有防火墙保护的端口）。升级时会先用新版本检查现有配置；如果新版本无法用该配置启动，脚本会在不做任何改动的情况下停止。安装脚本还会把内核的 UDP 缓冲区上限提高到 4 MiB（见 [UDP 缓冲区](#udp-缓冲区)；`--no-sysctl` 可跳过）。
 
 服务运行期间也可以安全地执行账户命令（`sudo lightwarp register`、`import`、`license`、`remove`）：修改时账户文件会被加锁并保持原有属主，服务会把新账户作为备用账户使用。
 
@@ -80,7 +121,7 @@ docker run -d --name lightwarp --restart unless-stopped \
 
 镜像内置了 `HEALTHCHECK`（`lightwarp status -q`），隧道出问题时 `docker ps` 会把容器显示为 unhealthy。
 
-容器内的配置设置了 `allow_open_proxy: true`：在容器中，端口只在你发布（publish）的地方可访问，而示例都发布在 127.0.0.1 上。如果要发布到公网地址，请挂载一个设置了 `auth.username`/`auth.password` 和 `api.token` 的配置。`docker kill -s HUP lightwarp` 可以重载配置。
+容器内的配置设置了 `allow_open_proxy: true`：在容器中，端口只在你发布（publish）的地方可访问，而示例都发布在 127.0.0.1 上。如果要发布到公网地址，请挂载一个设置了 `auth.username`/`auth.password` 和 `api.token` 的配置。`docker kill -s HUP lightwarp` 可以重载配置。如需满速，请在宿主机上提高 UDP 缓冲区上限（见 [UDP 缓冲区](#udp-缓冲区)）。
 
 ### 单个二进制 / Android Termux
 
@@ -181,7 +222,7 @@ MASQUE 把隧道的 IP 数据包放在 HTTP/3 datagram（CONNECT-IP，RFC 9484�
 * Endpoint：API 返回的地址（`162.159.198.1`，IPv6 为 `2606:4700:103::1`）上的 UDP 443，然后是 500、1701、4500、4443、8443 和 8095 端口。可以用 `tunnel.masque.endpoints` 覆盖。轮换和恢复与 WireGuard 相同；断开的 QUIC 连接会自动重连。
 * 服务器的 TLS 证书会与 API 给出的密钥绑定（pin）。
 * 扫描器和 `scan_on_start` 只适用于 WireGuard；`lightwarp doctor` 会显示你的网络能否通过 QUIC 到达 MASQUE 节点。
-* 内存占用与 WireGuard 基本相同（见上表）；由于 QUIC 库，二进制文件大约增大了 1.7 MB。
+* 内存占用与 WireGuard 基本相同，但 MASQUE 每字节需要 1.5–1.9 倍的 CPU（见“速度与 CPU”一节）。由于 QUIC 库，二进制文件大约增大了 1.7 MB。
 
 ## 安全
 
@@ -254,6 +295,8 @@ Docker 把退出码 1 视为 unhealthy（2 为保留值），这些命令返回�
 make test                                   # 单元测试 + 端到端测试（无需 Cloudflare）
 go run ./tools/fakewarp -n 12 -dir /tmp/b   # 本地模拟 WARP 节点及配置（-masque：MASQUE 节点）
 go run ./cmd/lightwarp run -c /tmp/b/config.yaml
+go build -o /tmp/lightwarp ./cmd/lightwarp
+go run ./tools/bench -bin /tmp/lightwarp    # 速度、CPU 与内存基准测试：WireGuard 对比 MASQUE
 scripts/build-release.sh v0.1.0             # 把全部发布二进制输出到 ./dist
 ```
 

@@ -17,6 +17,7 @@ import (
 
 	"github.com/iprodev/LightWarp/internal/config"
 	"github.com/iprodev/LightWarp/internal/masque"
+	"github.com/iprodev/LightWarp/internal/netutil"
 	"github.com/iprodev/LightWarp/internal/scanner"
 	"github.com/iprodev/LightWarp/internal/warp"
 	"github.com/iprodev/LightWarp/internal/wg"
@@ -75,6 +76,9 @@ type Options struct {
 	API             *warp.Client
 	APIHost         string
 	ServiceStatus   func(ctx context.Context) (*Service, error)
+	// BufferLimits reports the kernel's UDP buffer limits (default
+	// netutil.UDPBufferLimits).
+	BufferLimits func() (recv, send int, ok bool)
 }
 
 // Defaults used when an option is empty.
@@ -102,7 +106,7 @@ func Run(ctx context.Context, o Options) []Result {
 		o.DNSNames = DefaultDNSNames
 	}
 	checks := []func(context.Context, Options) Result{
-		checkConfig, checkAccounts, checkClock, checkDNS, checkWireGuard, checkMASQUE, checkAPI, checkService,
+		checkConfig, checkAccounts, checkClock, checkDNS, checkWireGuard, checkMASQUE, checkUDPBuffers, checkAPI, checkService,
 	}
 	out := make([]Result, len(checks))
 	var all sync.WaitGroup
@@ -538,6 +542,36 @@ func checkMASQUE(ctx context.Context, o Options) Result {
 }
 
 // --- API and service ----------------------------------------------------------
+
+// checkUDPBuffers warns when the kernel keeps UDP socket buffers too small
+// for bursts of tunnel packets: the drops make TCP inside the tunnel slow down.
+func checkUDPBuffers(_ context.Context, o Options) Result {
+	r := Result{Check: "udp buffers"}
+	limits := o.BufferLimits
+	if limits == nil {
+		limits = netutil.UDPBufferLimits
+	}
+	recv, send, ok := limits()
+	if !ok {
+		r.Level, r.Detail = Skip, "the limits are not readable on this system"
+		return r
+	}
+	r.Detail = fmt.Sprintf("net.core.rmem_max %s, wmem_max %s", bufSize(recv), bufSize(send))
+	if min(recv, send) < netutil.UDPBufferLimit {
+		r.Level = Warn
+		r.Detail += fmt.Sprintf("; below %s, bursts of tunnel packets can be dropped and transfers slow down", bufSize(netutil.UDPBufferLimit))
+		r.Hint = fmt.Sprintf("as root: sysctl -w net.core.rmem_max=%d net.core.wmem_max=%d (install.sh does this; for Docker, run it on the host)",
+			netutil.UDPBufferLimit, netutil.UDPBufferLimit)
+	}
+	return r
+}
+
+func bufSize(n int) string {
+	if n >= 1<<20 {
+		return strings.TrimSuffix(fmt.Sprintf("%.1f", float64(n)/(1<<20)), ".0") + " MiB"
+	}
+	return fmt.Sprintf("%d KiB", n>>10)
+}
 
 func checkAPI(ctx context.Context, o Options) Result {
 	r := Result{Check: "warp api"}
