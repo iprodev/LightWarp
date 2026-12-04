@@ -1,6 +1,6 @@
 # LightWarp
 
-**Ultra-lightweight Cloudflare WARP SOCKS5/HTTP multi-proxy pool, in userspace WireGuard.**
+**Ultra-lightweight Cloudflare WARP SOCKS5/HTTP multi-proxy pool, over userspace WireGuard or MASQUE (HTTP/3).**
 
 [![CI](https://github.com/iprodev/LightWarp/actions/workflows/ci.yml/badge.svg)](https://github.com/iprodev/LightWarp/actions/workflows/ci.yml) [![Release](https://img.shields.io/github/v/release/iprodev/LightWarp?sort=semver)](https://github.com/iprodev/LightWarp/releases/latest) [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
@@ -10,7 +10,9 @@ LightWarp turns N free (or WARP+) Cloudflare WARP accounts into N SOCKS5/HTTP
 proxies, each leaving through its own WARP tunnel, plus one rotating port that
 spreads connections over all healthy tunnels. All tunnels run inside **one
 small static Go binary**. It needs no root, no `/dev/net/tun`, no kernel
-WireGuard, no network namespaces and no Docker.
+WireGuard, no network namespaces and no Docker. Tunnels use WireGuard, or
+**MASQUE**, the HTTP/3 transport of the official client, which looks like
+ordinary HTTPS on UDP 443 where WireGuard is blocked.
 
 Every WARP account gets its own port, everything listens on 127.0.0.1 by
 default, and a one-line installer sets it up as a systemd service with
@@ -20,21 +22,25 @@ tunnel shares a single process that is tuned for low memory.
 ## Memory
 
 Measured with the real binary against a local fake WARP edge
-(`tools/fakewarp`), Linux amd64. Load = 4 parallel 2 MiB downloads per tunnel
-at the same time.
+(`tools/fakewarp`, `-masque` for the MASQUE edge), Linux amd64. Load = 4
+parallel 2 MiB downloads per tunnel at the same time.
 
-| Tunnels | Idle RSS | Peak RSS under load | Anonymous memory when idle |
-|--------:|---------:|--------------------:|---------------------------:|
-| 1       | 15 MB    | 18 MB               | 2.8 MB                     |
-| 12      | 19 MB    | 32 MB               | 6.3 MB                     |
-| 50      | 28 MB    | 68 MB               | 15 MB                      |
+| Tunnels | Transport | Idle RSS | Peak RSS under load | Anonymous memory when idle |
+|--------:|-----------|---------:|--------------------:|---------------------------:|
+| 1       | WireGuard | 17 MB    | 20 MB               | 3.3 MB                     |
+| 12      | WireGuard | 21 MB    | 32 MB               | 7.3 MB                     |
+| 50      | WireGuard | 30 MB    | 82 MB               | 16 MB                      |
+| 1       | MASQUE    | 18 MB    | 20 MB               | 3.5 MB                     |
+| 12      | MASQUE    | 22 MB    | 37 MB               | 7.6 MB                     |
+| 50      | MASQUE    | 31 MB    | 79 MB               | 17 MB                      |
 
-About 12 MB of that RSS is the binary's own code pages. They are file-backed,
+About 13 MB of that RSS is the binary's own code pages. They are file-backed,
 shared and paid once, so each extra idle tunnel costs roughly **0.3 MB**.
-After a burst, memory goes back toward the idle level within about a minute.
-These numbers come from a 2-vCPU VM. `tunnel.workers` (default 2) caps the
-crypto goroutines per tunnel, so the cost per tunnel stays the same on
-servers with many cores.
+After a burst, the memory janitor hands freed memory back to the OS, and RSS
+falls back toward the idle level as closed connections expire. These numbers
+come from a 2-vCPU VM. `tunnel.workers` (default 2) caps the crypto
+goroutines per tunnel, so the cost per tunnel stays the same on servers with
+many cores.
 
 How it stays small:
 
@@ -63,24 +69,41 @@ How it stays small:
   It respects Cloudflare's ~6-per-burst limit (HTTP 429 back-off), can
   register through an already working tunnel, and can apply a WARP+ license.
 * **Import** WireGuard `.conf` (wgcf, warp-plus, Hiddify exports, including a
-  `Reserved =` line), `wgcf-account.toml`, or another LightWarp `accounts.json`.
+  `Reserved =` line), `wgcf-account.toml`, a MASQUE client's `config.json`,
+  or another LightWarp `accounts.json` (broken entries are skipped and
+  reported).
 * **Health checks** via `/cdn-cgi/trace` record exit IP, colo, country and
   latency. A failing tunnel leaves the rotation, then its endpoint is
   rotated in place, then a free account is replaced. Imported and WARP+
   accounts are never discarded.
+* **Two transports**: WireGuard (default) or **MASQUE** (`tunnel.transport:
+  masque`): IP packets in HTTP/3 datagrams over QUIC to UDP 443, like the
+  official client's newer mode. Accounts are enrolled for it automatically.
 * **Failover on the rotating ports**: when the chosen tunnel turns out to be
   dead, the connection is retried on another one, and repeated failures
   trigger an immediate health check instead of waiting for the next round.
+* **Safe by default**: an exposed proxy without a password refuses to start,
+  per-client connection limits, bans after repeated wrong logins, bounded
+  HTTP headers, and a crash while serving one client never takes the other
+  tunnels down. See [Security](#security).
 * **Limits**: idle connections, half-closed ones included, are closed after
-  `proxy.idle_timeout` (10 min), and `proxy.max_conns` (4096) caps the number
-  of concurrent clients.
+  `proxy.idle_timeout` (10 min), `proxy.max_conns` (4096) caps concurrent
+  clients and `proxy.max_conns_per_ip` (256) caps one public address.
+* **Reload without restart**: `systemctl reload lightwarp`, `kill -HUP` or
+  `lightwarp reload` applies a changed config file on the fly.
+* **`lightwarp doctor`** checks the clock, DNS (including hijacked answers),
+  UDP/WireGuard, QUIC/MASQUE, the WARP API and the running service, and says
+  what to change.
 * **Unique exit IPs** (`unique_ip.enabled`, off by default): when two healthy
   tunnels report the same exit IP, the one that had it first keeps it and the
   other is changed, first with a new endpoint and then, for free accounts,
-  with a spare or newly registered account. After `unique_ip.attempts` (4)
-  changes it keeps the duplicate and tries again 30 minutes later. WARP often
-  shares exit IPv4 addresses between accounts, so this is best effort. The
-  check uses the address family of the health check (IPv4, or IPv6 with
+  with a spare or newly registered account. The account it leaves still works
+  and is kept as a spare, and at most `unique_ip.new_accounts_per_hour` (2)
+  accounts are registered for this over the whole pool. After
+  `unique_ip.attempts` (4) changes a tunnel keeps the duplicate and tries
+  again after 30 minutes, then 1 h, 2 h... up to 12 h. WARP often shares exit
+  IPv4 addresses between accounts, so this is best effort. The check uses the
+  address family of the health check (IPv4, or IPv6 with
   `ip_preference: ipv6`). `lightwarp status` marks duplicates with `(dup)`.
 * **Endpoint scanner** that sends a real WireGuard handshake to random
   addresses and ports in the WARP ranges and ranks them by handshake RTT.
@@ -90,7 +113,7 @@ How it stays small:
 * IPv4/IPv6 preference inside the tunnel (`ip_preference: ipv6` to egress
   over WARP IPv6). On IPv6-only servers, WARP's IPv6 endpoints are used
   automatically.
-* REST API, Prometheus `/metrics`, a CLI `status`/`test`/`export`/`rotate`/`replace`.
+* REST API, Prometheus `/metrics`, a CLI `status`/`test`/`export`/`rotate`/`replace`/`reload`/`doctor`.
 * Static binaries for Linux (amd64, arm64, armv6/7, 386, mips/mipsle
   softfloat for OpenWrt, mips64, riscv64, loong64), Android/Termux, macOS,
   Windows and FreeBSD, plus a multi-arch Docker image.
@@ -103,10 +126,15 @@ How it stays small:
 curl -fsSL https://raw.githubusercontent.com/iprodev/LightWarp/main/install.sh | sudo bash
 ```
 
-Options: `--count 12`, `--listen 0.0.0.0`, `--user U --pass P`, `--port 40001`,
-`--version v0.1.0`, `--uninstall [--purge]`. The service runs as an
-unprivileged `lightwarp` user with systemd sandboxing. Config lives in
+Options: `--count 12`, `--listen 0.0.0.0`, `--user U --pass P`, `--open`,
+`--port 40001`, `--version v0.3.0`, `--uninstall [--purge]`. The service runs
+as an unprivileged `lightwarp` user with systemd sandboxing. Config lives in
 `/etc/lightwarp/config.yaml` and accounts in `/var/lib/lightwarp`.
+
+With `--listen 0.0.0.0` and no `--user/--pass`, the installer generates a
+password and prints it (`--open` skips that, for ports a firewall protects).
+On an upgrade it first checks the existing config with the new version and
+stops, without changing anything, if that version would refuse to start.
 
 Account commands (`sudo lightwarp register`, `import`, `license`, `remove`)
 are safe while the service runs: the account file is locked during changes
@@ -125,6 +153,12 @@ Or use [`docker-compose.yml`](docker-compose.yml).
 
 The image has a built-in `HEALTHCHECK` (`lightwarp status -q`), so
 `docker ps` shows the container as unhealthy when a tunnel is down.
+
+The container's config sets `allow_open_proxy: true`: inside a container the
+ports are only reachable where you publish them, and the examples publish on
+127.0.0.1. If you publish on a public address, mount a config with
+`auth.username`/`auth.password` and `api.token`. `docker kill -s HUP
+lightwarp` reloads the config.
 
 ### Single binary, Android/Termux
 
@@ -176,7 +210,10 @@ lightwarp accounts                       list stored accounts
 lightwarp license 3 XXXX-XXXX-XXXX       apply a WARP+ key to account #3
 lightwarp remove 3 [--delete]            drop an account
 lightwarp scan [-n 300] [--top 10] [-o endpoints.txt] [--noise 5] [-6]
+lightwarp reload                         apply a changed config file (same as SIGHUP)
+lightwarp doctor [--json]                what blocks WARP on this host/network?
 lightwarp config > config.yaml           commented default configuration
+lightwarp config check [-c FILE]         validate a config file
 ```
 
 ## Configuration
@@ -189,26 +226,102 @@ Frequently changed keys:
 count: 12
 listen: 0.0.0.0              # expose per-tunnel ports (set auth!)
 public_host: 203.0.113.10    # address "lightwarp export" prints (default: auto)
-auth: {username: me, password: secret}
+auth: {username: me, password: secret, max_failures: 10, ban_time: 10m}
 pool: {socks: 0.0.0.0:40000, http: 0.0.0.0:41000, strategy: least_conn}
 tunnel:
-  endpoints: ["162.159.192.1:2408", "188.114.97.3:4500"]
+  transport: masque          # HTTP/3 instead of WireGuard
+  endpoints: ["162.159.192.1:2408", "188.114.97.3:4500"]   # WireGuard
   ip_preference: ipv6        # leave through WARP IPv6
   noise: {count: 5}          # filtered networks
-proxy: {idle_timeout: 10m, max_conns: 4096}
+proxy: {idle_timeout: 10m, max_conns: 4096, max_conns_per_ip: 256}
 unique_ip: {enabled: true}   # one exit IP per tunnel (best effort)
 memory_limit: 64MiB          # hard-ish cap for small VPSes/routers
 ```
 
+## Reload without restart
+
+Edit the config file, then run one of:
+
+```bash
+sudo systemctl reload lightwarp      # systemd (sends SIGHUP)
+kill -HUP $(pidof lightwarp)         # anywhere
+lightwarp reload                     # through the API, also on Windows
+```
+
+Credentials, limits, bans, the pool strategy, the health, `unique_ip`,
+`warp` and memory settings, `log_level` and `api.token` apply at once to new
+connections. Changed `tunnel` settings (transport, MTU, DNS, endpoints...)
+rebuild the tunnels one after the other, so the pool keeps serving.
+`data_dir`, `count`, the listen addresses and ports and `api.listen` need a
+restart; the reload says so and keeps their running values. A file with an
+error, or one that would expose a proxy without a password, is rejected and
+nothing changes.
+
+## MASQUE (HTTP/3)
+
+```yaml
+tunnel:
+  transport: masque
+```
+
+MASQUE carries the tunnel's IP packets in HTTP/3 datagrams (CONNECT-IP,
+RFC 9484) over QUIC, the protocol the official WARP client uses besides
+WireGuard. On the wire it looks like any HTTP/3 connection to UDP 443, which
+helps on networks that block or throttle WireGuard.
+
+* Accounts registered by LightWarp (or imported with their API token) are
+  enrolled for MASQUE automatically: a new ECDSA key is sent to the WARP API
+  and saved in `accounts.json`. Cloudflare keeps one key per device, so
+  switching back to `wireguard` enrolls the WireGuard key again. Accounts from
+  WireGuard `.conf` files have no token and stay on WireGuard.
+* Endpoints: the address the API returns (`162.159.198.1`, IPv6
+  `2606:4700:103::1`) on UDP 443, then 500, 1701, 4500, 4443, 8443 and 8095.
+  Override them with `tunnel.masque.endpoints`. Rotation and recovery work
+  like with WireGuard; a broken QUIC connection reconnects on its own.
+* The endpoint's TLS certificate is pinned to the key from the API.
+* The scanner and `scan_on_start` are for WireGuard; `lightwarp doctor`
+  shows whether QUIC reaches the MASQUE edge from your network.
+* Memory is about the same as WireGuard (see the table above); the binary is
+  about 1.7 MB bigger because of the QUIC library.
+
+## Security
+
+* **No open proxies by accident.** LightWarp refuses to start when a proxy
+  port (`listen`, `pool.socks`, `pool.http`) is reachable from other hosts
+  without `auth`, or the API (`api.listen`) without `api.token`. Bind to
+  127.0.0.1, set credentials, or, only for ports a firewall protects, set
+  `allow_open_proxy: true`. `lightwarp config check` tells you before a
+  restart.
+* **Per-client limits.** One public address (an IPv6 client counts per /64)
+  may hold at most `proxy.max_conns_per_ip` connections, so it cannot use up
+  `proxy.max_conns` with half-open handshakes.
+* **Login bans.** After `auth.max_failures` (10) wrong passwords in a row an
+  address is refused for `auth.ban_time` (10 min); the same applies to wrong
+  API tokens. A request without credentials (the usual first HTTP request)
+  does not count.
+* Loopback, private (RFC 1918/ULA), link-local and CGNAT/Tailscale client
+  addresses are exempt from the per-address limit and from bans: behind Docker
+  port publishing or a NAT all local clients share one address.
+* HTTP request headers are limited to 64 KiB (431 above that), checked before
+  the password, and upstream response headers to 256 KiB.
+* A panic while serving a client or in a background task is logged and only
+  ends that client or task.
+* Broken entries in `accounts.json` (for example `null` or missing keys) are
+  skipped with a warning instead of stopping the service.
+
 ## Filtered networks (e.g. Iran)
 
-1. Run `lightwarp scan --top 10 -o endpoints.txt`. Add `--noise 5` and/or
+1. Run `lightwarp doctor`. It shows a wrong clock, hijacked DNS answers
+   (`10.10.34.x`), whether WireGuard handshakes and QUIC get through, and
+   whether the WARP API is reachable.
+2. Run `lightwarp scan --top 10 -o endpoints.txt`. Add `--noise 5` and/or
    `-6` if nothing answers.
-2. Put the results under `tunnel.endpoints`, or set `tunnel.scan_on_start: true`.
-3. Try `tunnel.noise.count: 5`–`10`.
-4. If the registration API is blocked, import accounts made elsewhere with
-   `lightwarp import`. Once one tunnel works, new registrations go through it
-   automatically.
+3. Put the results under `tunnel.endpoints`, or set `tunnel.scan_on_start: true`.
+4. Try `tunnel.noise.count: 5`–`10`.
+5. If WireGuard stays blocked but QUIC works, set `tunnel.transport: masque`.
+6. If the registration API is blocked, import accounts made elsewhere with
+   `lightwarp import`. Once one tunnel works, new registrations and MASQUE
+   enrollments go through it automatically.
 
 ## API
 
@@ -220,6 +333,7 @@ memory_limit: 64MiB          # hard-ish cap for small VPSes/routers
 | GET  | `/api/export?format=list\|json&healthy=1&type=socks\|http` | proxy URLs |
 | POST | `/api/check` | health-check all tunnels now |
 | POST | `/api/slots/{n}/check` · `/rotate` · `/replace` | per-tunnel actions |
+| POST | `/api/reload` | re-read the config file (like SIGHUP) |
 | GET  | `/metrics` | Prometheus |
 | GET  | `/healthz` | 200 when at least one tunnel is healthy |
 
@@ -228,19 +342,20 @@ memory_limit: 64MiB          # hard-ish cap for small VPSes/routers
 ```
 client ──SOCKS5/HTTP──► LightWarp (one process)
                          ├─ slot 1: gVisor TCP/IP ─► wireguard-go ─► batch-1 UDP ─► WARP edge ─► Internet
-                         ├─ slot 2: …
+                         ├─ slot 2: gVisor TCP/IP ─► CONNECT-IP over HTTP/3 (QUIC, UDP 443) ─► WARP MASQUE edge
+                         ├─ slot 3: …
                          └─ rotating port → picks a healthy slot per connection
 ```
 
-Each slot owns an account, a userspace WireGuard device and a gVisor network
-stack. The proxy front-ends dial straight into that stack, so packets never
+Each slot owns an account, a userspace WireGuard device or MASQUE connection,
+and a gVisor network stack. The proxy front-ends dial straight into that stack, so packets never
 touch the host's routing table.
 
 ## Development
 
 ```bash
 make test                                   # unit + end-to-end tests (no Cloudflare needed)
-go run ./tools/fakewarp -n 12 -dir /tmp/b   # local fake WARP edge + config
+go run ./tools/fakewarp -n 12 -dir /tmp/b   # local fake WARP edge + config (-masque: MASQUE edge)
 go run ./cmd/lightwarp run -c /tmp/b/config.yaml
 scripts/build-release.sh v0.1.0             # all release binaries into ./dist
 ```
@@ -288,8 +403,11 @@ MIT © 2026 Hemin Chawroka Yekshava.
 Includes [wireguard-go](https://git.zx2c4.com/wireguard-go) (MIT, vendored
 with low-memory constants), and uses [gVisor](https://gvisor.dev)'s netstack
 (Apache-2.0) and [uTLS](https://github.com/refraction-networking/utls)
-(BSD-3-Clause). The WARP API client follows [wgcf](https://github.com/ViRb3/wgcf)'s
-implementation (MIT).
+(BSD-3-Clause), [quic-go](https://github.com/quic-go/quic-go) and
+[qpack](https://github.com/quic-go/qpack) (MIT) for MASQUE. The WARP API client
+follows [wgcf](https://github.com/ViRb3/wgcf)'s implementation (MIT); the
+details of Cloudflare's MASQUE protocol were documented by
+[usque](https://github.com/Diniboy1123/usque) (MIT).
 
 LightWarp is not affiliated with Cloudflare. WARP is a Cloudflare service:
 follow its terms of service.

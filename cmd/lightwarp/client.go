@@ -15,6 +15,7 @@ import (
 	"text/tabwriter"
 	"time"
 
+	"github.com/iprodev/LightWarp/internal/api"
 	"github.com/iprodev/LightWarp/internal/config"
 	"github.com/iprodev/LightWarp/internal/pool"
 )
@@ -43,7 +44,7 @@ func newAPIClient(args []string, name string, extra ...func(*flag.FlagSet)) (*ap
 	if err != nil {
 		return nil, nil, err
 	}
-	a := &apiClient{base: cfg.API.Listen, token: cfg.API.Token, hc: &http.Client{Timeout: 2 * time.Minute}}
+	a := apiClientFor(cfg)
 	if *addr != "" {
 		a.base = *addr
 	}
@@ -53,21 +54,32 @@ func newAPIClient(args []string, name string, extra ...func(*flag.FlagSet)) (*ap
 	if a.base == "" {
 		return nil, nil, errors.New("api.listen is empty; enable the API to use this command")
 	}
-	if !strings.Contains(a.base, "://") {
-		// api.listen 0.0.0.0:9090 (Docker) is reached on loopback.
-		if host, port, err := net.SplitHostPort(a.base); err == nil {
-			if ip := net.ParseIP(host); host == "" || ip != nil && ip.IsUnspecified() {
-				if ip != nil && ip.To4() == nil {
-					host = "::1"
-				} else {
-					host = "127.0.0.1"
-				}
-				a.base = net.JoinHostPort(host, port)
-			}
-		}
-		a.base = "http://" + a.base
-	}
+	a.base = apiURL(a.base)
 	return a, pos, nil
+}
+
+// apiClientFor talks to the API configured in cfg.
+func apiClientFor(cfg *config.Config) *apiClient {
+	return &apiClient{base: cfg.API.Listen, token: cfg.API.Token, hc: &http.Client{Timeout: 2 * time.Minute}}
+}
+
+// apiURL turns api.listen into a URL; 0.0.0.0/:: (Docker) is reached on
+// loopback.
+func apiURL(listen string) string {
+	if strings.Contains(listen, "://") {
+		return listen
+	}
+	if host, port, err := net.SplitHostPort(listen); err == nil {
+		if ip := net.ParseIP(host); host == "" || ip != nil && ip.IsUnspecified() {
+			if ip != nil && ip.To4() == nil {
+				host = "::1"
+			} else {
+				host = "127.0.0.1"
+			}
+			listen = net.JoinHostPort(host, port)
+		}
+	}
+	return "http://" + listen
 }
 
 func (a *apiClient) do(method, path string, out any) error {
@@ -120,7 +132,8 @@ func printStatus(st pool.Status) {
 	if st.PoolSocks != "" || st.PoolHTTP != "" {
 		fmt.Printf("rotating pool: socks5=%s http=%s strategy=%s failovers=%d\n", dash(st.PoolSocks), dash(st.PoolHTTP), st.Strategy, st.Failovers)
 	}
-	fmt.Printf("clients: %d open, %d refused by proxy.max_conns\n", st.Clients, st.Rejected)
+	fmt.Printf("transport: %s   clients: %d open, %d refused by limits, %d from banned addresses\n",
+		dash(st.Transport), st.Clients, st.Rejected, st.Banned)
 	mode := "off"
 	if st.UniqueMode {
 		mode = "on"
@@ -128,7 +141,7 @@ func printStatus(st pool.Status) {
 	fmt.Printf("exit IPs: %d unique of %d healthy tunnels (unique_ip %s)\n", st.UniqueIPs, st.Healthy, mode)
 	fmt.Println()
 	tw := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
-	fmt.Fprintln(tw, "#\tSOCKS5\tSTATE\tHEALTH\tEXIT IP\tCOLO\tLATENCY\tENDPOINT\tCONNS\tRX/TX\tACCOUNT")
+	fmt.Fprintln(tw, "#\tSOCKS5\tSTATE\tHEALTH\tEXIT IP\tCOLO\tLATENCY\tVIA\tENDPOINT\tCONNS\tRX/TX\tACCOUNT")
 	for _, s := range st.Slots {
 		health := "unknown"
 		switch {
@@ -141,8 +154,15 @@ func printStatus(st pool.Status) {
 		if s.LatencyMs > 0 {
 			lat = fmt.Sprintf("%dms", s.LatencyMs)
 		}
-		fmt.Fprintf(tw, "%d\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%d/%d\t%s/%s\t%s\n",
-			s.Index, dash(s.Socks), s.State, health, exitIP(s), dash(s.Colo), lat, dash(s.Endpoint),
+		via := "-"
+		switch s.Transport {
+		case "wireguard":
+			via = "wg"
+		case "masque":
+			via = "masque"
+		}
+		fmt.Fprintf(tw, "%d\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%d/%d\t%s/%s\t%s\n",
+			s.Index, dash(s.Socks), s.State, health, exitIP(s), dash(s.Colo), lat, via, dash(s.Endpoint),
 			s.ActiveConns, s.TotalConns, humanBytes(s.RxBytes), humanBytes(s.TxBytes), dash(s.Account))
 	}
 	tw.Flush()
@@ -267,6 +287,26 @@ func cmdSlotAction(action string, args []string) error {
 		return err
 	}
 	fmt.Printf("tunnel %d: state=%s endpoint=%s account=%s\n", ss.Index, ss.State, dash(ss.Endpoint), dash(ss.Account))
+	return nil
+}
+
+func cmdReload(args []string) error {
+	c, _, err := newAPIClient(args, "reload")
+	if err != nil {
+		return err
+	}
+	var res api.ReloadResult
+	if err := c.do(http.MethodPost, "/api/reload", &res); err != nil {
+		return fmt.Errorf("reload: %w", err)
+	}
+	if len(res.Changed) == 0 {
+		fmt.Println("configuration reloaded; nothing changed")
+	} else {
+		fmt.Println("configuration reloaded; applied:", strings.Join(res.Changed, ", "))
+	}
+	if len(res.Restart) > 0 {
+		fmt.Println("needs a restart to take effect:", strings.Join(res.Restart, ", "))
+	}
 	return nil
 }
 

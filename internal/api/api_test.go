@@ -6,10 +6,13 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/netip"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/iprodev/LightWarp/internal/pool"
+	"github.com/iprodev/LightWarp/internal/proxy"
 )
 
 type fakeBackend struct {
@@ -143,5 +146,78 @@ func TestHealthzMin(t *testing.T) {
 		if code, _ := get(t, base+"/healthz"+q, "", ""); code != want {
 			t.Errorf("healthz%s: %d, want %d", q, code, want)
 		}
+	}
+}
+
+// Fix #7: wrong API tokens from one address ban it for a while; the right
+// token is then refused too until the ban ends.
+func TestAPITokenBan(t *testing.T) {
+	bans := proxy.NewGuard(proxy.Settings{AuthFailures: 3, BanTime: 600 * time.Millisecond})
+	bans.SetTrusted(func(netip.Addr) bool { return false }) // treat 127.0.0.1 as a remote client
+	base := start(t, &Server{Pool: &fakeBackend{st: exposedStatus()}, Token: "s3cret", Bans: bans})
+	for i := 0; i < 3; i++ {
+		if code, _ := get(t, base+"/api/status", "", "wrong"); code != http.StatusUnauthorized {
+			t.Fatalf("wrong token: %d", code)
+		}
+	}
+	if code, _ := get(t, base+"/api/status", "", "s3cret"); code != http.StatusTooManyRequests {
+		t.Fatalf("banned client got %d", code)
+	}
+	time.Sleep(700 * time.Millisecond)
+	if code, _ := get(t, base+"/api/status", "", "s3cret"); code != http.StatusOK {
+		t.Fatalf("after the ban: %d", code)
+	}
+	// Requests without a token do not count (a browser opening /metrics).
+	for i := 0; i < 5; i++ {
+		get(t, base+"/api/status", "", "")
+	}
+	if code, _ := get(t, base+"/api/status", "", "s3cret"); code != http.StatusOK {
+		t.Fatalf("missing tokens got the client banned: %d", code)
+	}
+}
+
+func TestReloadEndpoint(t *testing.T) {
+	calls := 0
+	fail := false
+	srv := &Server{Pool: &fakeBackend{st: exposedStatus()}, Token: "t",
+		Reload: func() (ReloadResult, error) {
+			calls++
+			if fail {
+				return ReloadResult{}, errors.New("config.yaml: bad strategy")
+			}
+			return ReloadResult{Changed: []string{"auth"}, Restart: []string{"count"}}, nil
+		}}
+	base := start(t, srv)
+	post := func(token string) (int, string) {
+		req, _ := http.NewRequest("POST", base+"/api/reload", nil)
+		if token != "" {
+			req.Header.Set("Authorization", "Bearer "+token)
+		}
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		b, _ := io.ReadAll(resp.Body)
+		return resp.StatusCode, string(b)
+	}
+	if code, _ := post(""); code != http.StatusUnauthorized || calls != 0 {
+		t.Fatalf("no token: %d calls=%d", code, calls)
+	}
+	code, body := post("t")
+	if code != http.StatusOK || !strings.Contains(body, `"restart_required"`) || !strings.Contains(body, `"auth"`) {
+		t.Fatalf("reload: %d %s", code, body)
+	}
+	fail = true
+	if code, body := post("t"); code != http.StatusConflict || !strings.Contains(body, "bad strategy") {
+		t.Fatalf("failed reload: %d %s", code, body)
+	}
+	// Token and exported credentials change live.
+	srv.Update("t2", "proxy.example.com", [2]string{"u", "p"})
+	if code, _ := get(t, base+"/api/status", "", "t"); code != http.StatusUnauthorized {
+		t.Fatal("old token still accepted")
+	}
+	if code, body := get(t, base+"/api/export", "", "t2"); code != http.StatusOK || !strings.Contains(body, "socks5://u:p@proxy.example.com:") {
+		t.Fatalf("export after update: %d %s", code, body)
 	}
 }

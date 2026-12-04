@@ -36,6 +36,7 @@ type Server struct {
 
 	exitMu  sync.RWMutex
 	exitIPs map[string]string // tunnel IP -> exit IP reported by /cdn-cgi/trace
+	nextIP  int               // addresses handed out by AddPeer
 }
 
 // SetExitIP makes /cdn-cgi/trace report exitIP for the client whose tunnel
@@ -102,6 +103,18 @@ func Start(n int) (*Server, error) {
 			fmt.Sscanf(line, "listen_port=%d", &s.Port)
 		}
 	}
+	srvHTTP, err := serveInside(vnet, s.exitIPFor)
+	if err != nil {
+		return nil, err
+	}
+	s.http = srvHTTP
+	s.dev, s.vnet = dev, vnet
+	return s, nil
+}
+
+// serveInside runs the pages the tests and benchmarks use on port 80 of a
+// fake edge's TCP/IP stack.
+func serveInside(vnet *wg.VNet, exitIPFor func(string) string) (*http.Server, error) {
 	ln, err := vnet.ListenTCP(80, false)
 	if err != nil {
 		return nil, err
@@ -109,7 +122,7 @@ func Start(n int) (*Server, error) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/cdn-cgi/trace", func(w http.ResponseWriter, r *http.Request) {
 		host, _, _ := net.SplitHostPort(r.RemoteAddr)
-		fmt.Fprintf(w, "fl=1\nh=fake\nip=%s\nts=%d\nvisit_scheme=http\ncolo=TST\nloc=SE\nwarp=on\n", s.exitIPFor(host), time.Now().Unix())
+		fmt.Fprintf(w, "fl=1\nh=fake\nip=%s\nts=%d\nvisit_scheme=http\ncolo=TST\nloc=SE\nwarp=on\n", exitIPFor(host), time.Now().Unix())
 	})
 	mux.HandleFunc("/whoami", func(w http.ResponseWriter, r *http.Request) {
 		host, _, _ := net.SplitHostPort(r.RemoteAddr)
@@ -123,10 +136,35 @@ func Start(n int) (*Server, error) {
 			}
 		}
 	})
-	s.http = &http.Server{Handler: mux}
-	go s.http.Serve(ln)
-	s.dev, s.vnet = dev, vnet
-	return s, nil
+	mux.HandleFunc("/sink", func(w http.ResponseWriter, r *http.Request) {
+		n, _ := io.Copy(io.Discard, r.Body)
+		fmt.Fprint(w, n)
+	})
+	srv := &http.Server{Handler: mux}
+	go srv.Serve(ln)
+	return srv, nil
+}
+
+// AddPeer lets a new client key in (used by the fake API) and returns the
+// tunnel address assigned to it.
+func (s *Server) AddPeer(pub warp.Key) (string, error) {
+	s.exitMu.Lock()
+	s.nextIP++
+	n := len(s.Accounts) + s.nextIP - 1
+	s.exitMu.Unlock()
+	ip := fmt.Sprintf("10.99.%d.%d", 1+n/250, 2+n%250)
+	err := s.dev.IpcSet(fmt.Sprintf("public_key=%s\nallowed_ip=%s/32\n", pub.Hex(), ip))
+	return ip, err
+}
+
+// SetPeer (re)adds a client key with a known tunnel address.
+func (s *Server) SetPeer(pub warp.Key, ip string) error {
+	return s.dev.IpcSet(fmt.Sprintf("public_key=%s\nreplace_allowed_ips=true\nallowed_ip=%s/32\n", pub.Hex(), ip))
+}
+
+// RemovePeer stops accepting a client key.
+func (s *Server) RemovePeer(pub warp.Key) error {
+	return s.dev.IpcSet(fmt.Sprintf("public_key=%s\nremove=true\n", pub.Hex()))
 }
 
 // Endpoint is the UDP address clients connect to.

@@ -5,11 +5,15 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math"
 	"net/netip"
 	"os"
 	"os/signal"
 	"runtime"
 	"runtime/debug"
+	"slices"
+	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -17,6 +21,7 @@ import (
 	"github.com/iprodev/LightWarp/internal/config"
 	"github.com/iprodev/LightWarp/internal/netutil"
 	"github.com/iprodev/LightWarp/internal/pool"
+	"github.com/iprodev/LightWarp/internal/proxy"
 	"github.com/iprodev/LightWarp/internal/scanner"
 	"github.com/iprodev/LightWarp/internal/version"
 	"github.com/iprodev/LightWarp/internal/warp"
@@ -31,30 +36,44 @@ func cmdRun(args []string) error {
 	parse(fs, args)
 
 	path := findConfig(*cfgPath)
-	cfg, err := config.Load(path)
+	// load reads the file and applies the command-line overrides; a reload
+	// (SIGHUP) uses it again, so the overrides stay in force.
+	load := func() (*config.Config, error) {
+		cfg, err := config.Load(path)
+		if err != nil {
+			return nil, err
+		}
+		if *count > 0 {
+			cfg.Count = *count
+		}
+		if *dataDir != "" {
+			cfg.DataDir = *dataDir
+		}
+		if *listen != "" {
+			cfg.Listen = *listen
+		}
+		return cfg, cfg.Validate()
+	}
+	cfg, err := load()
 	if err != nil {
 		return err
 	}
-	if *count > 0 {
-		cfg.Count = *count
-	}
-	if *dataDir != "" {
-		cfg.DataDir = *dataDir
-	}
-	if *listen != "" {
-		cfg.Listen = *listen
-	}
-	if err := cfg.Validate(); err != nil {
+	if err := cfg.CheckExposure(); err != nil {
 		return err
 	}
-	log := newLogger(cfg.LogLevel)
+	level := new(slog.LevelVar)
+	level.Set(parseLevel(cfg.LogLevel))
+	log := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: level}))
+	slog.SetDefault(log)
 
-	if path == "" {
-		path = "(built-in defaults)"
+	shownPath := path
+	if shownPath == "" {
+		shownPath = "(built-in defaults)"
 	}
-	log.Info("LightWarp starting", "version", version.Version, "config", path, "tunnels", cfg.Count, "data", cfg.DataDir)
-	if cfg.Exposed() && cfg.Auth.Username == "" && cfg.Auth.Password == "" {
-		log.Warn("proxies listen on a non-loopback address WITHOUT authentication; anyone who can reach this host can use them", "listen", cfg.Listen)
+	log.Info("LightWarp starting", "version", version.Version, "config", shownPath, "tunnels", cfg.Count,
+		"transport", cfg.Tunnel.Transport, "data", cfg.DataDir)
+	if open := cfg.OpenListeners(); len(open) > 0 {
+		log.Warn("allow_open_proxy is set: these listeners accept anyone who can reach this host", "listeners", strings.Join(open, "; "))
 	}
 
 	store, err := warp.OpenStore(cfg.DataDir)
@@ -63,7 +82,8 @@ func cmdRun(args []string) error {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	tuneMemory(ctx, cfg, log)
+	mem := &memoryTuner{ctx: ctx, log: log}
+	mem.apply(cfg)
 
 	endpoints, err := resolveEndpoints(ctx, cfg, store, log)
 	if err != nil {
@@ -79,8 +99,50 @@ func cmdRun(args []string) error {
 	}
 	defer p.Close()
 
+	var srv *api.Server
+	var apiBans *proxy.Guard
+	var reloadMu sync.Mutex
+	reload := func() (api.ReloadResult, error) {
+		reloadMu.Lock()
+		defer reloadMu.Unlock()
+		next, err := load()
+		if err != nil {
+			return api.ReloadResult{}, err
+		}
+		old := p.Config()
+		changed, restart, err := p.Reload(next)
+		if err != nil {
+			return api.ReloadResult{}, err
+		}
+		cur := p.Config()
+		level.Set(parseLevel(cur.LogLevel))
+		mem.apply(cur)
+		if srv != nil {
+			srv.Update(cur.API.Token, cur.PublicHost, [2]string{cur.Auth.Username, cur.Auth.Password})
+			apiBans.Update(apiBanSettings(cur))
+		}
+		if !slices.Equal(old.Tunnel.Endpoints, cur.Tunnel.Endpoints) {
+			if eps, err := resolveConfigured(ctx, cur); err != nil {
+				log.Warn("tunnel.endpoints not applied", "err", err)
+			} else {
+				p.SetEndpoints(eps)
+			}
+		}
+		if len(changed) == 0 && len(restart) == 0 {
+			log.Info("configuration reloaded; nothing changed")
+		} else {
+			log.Info("configuration reloaded", "changed", strings.Join(changed, ","))
+		}
+		if len(restart) > 0 {
+			log.Warn("some settings only take effect after a restart", "keys", strings.Join(restart, ","))
+		}
+		return api.ReloadResult{Changed: changed, Restart: restart}, nil
+	}
+
 	if cfg.API.Listen != "" {
-		srv := &api.Server{Pool: p, Token: cfg.API.Token, Log: log, Auth: [2]string{cfg.Auth.Username, cfg.Auth.Password}, Pprof: cfg.API.Pprof, PublicHost: cfg.PublicHost}
+		apiBans = proxy.NewGuard(apiBanSettings(cfg))
+		srv = &api.Server{Pool: p, Token: cfg.API.Token, Log: log, Auth: [2]string{cfg.Auth.Username, cfg.Auth.Password},
+			Pprof: cfg.API.Pprof, PublicHost: cfg.PublicHost, Bans: apiBans, Reload: reload}
 		if err := srv.Start(cfg.API.Listen); err != nil {
 			return fmt.Errorf("api: %w", err)
 		}
@@ -93,23 +155,78 @@ func cmdRun(args []string) error {
 	if cfg.Pool.HTTP != "" {
 		log.Info("rotating HTTP proxy", "addr", cfg.Pool.HTTP)
 	}
-	<-ctx.Done()
-	log.Info("shutting down")
-	return nil
+
+	hup := make(chan os.Signal, 1)
+	notifyReload(hup)
+	for {
+		select {
+		case <-hup:
+			if path == "" {
+				log.Warn("SIGHUP ignored: running on built-in defaults, there is no config file to reload")
+				continue
+			}
+			log.Info("SIGHUP: reloading configuration", "config", path)
+			if _, err := reload(); err != nil {
+				log.Error("reload failed; the running configuration stays in force", "err", err)
+			}
+		case <-ctx.Done():
+			log.Info("shutting down")
+			return nil
+		}
+	}
 }
 
-// tuneMemory applies gc_percent, memory_limit and memory_trim. GOGC and
-// GOMEMLIMIT in the environment win over the config file.
-func tuneMemory(ctx context.Context, cfg *config.Config, log *slog.Logger) {
+func apiBanSettings(c *config.Config) proxy.Settings {
+	return proxy.Settings{AuthFailures: c.Auth.MaxFailures, BanTime: c.Auth.BanTime}
+}
+
+func parseLevel(level string) slog.Level {
+	switch strings.ToLower(level) {
+	case "debug":
+		return slog.LevelDebug
+	case "warn", "warning":
+		return slog.LevelWarn
+	case "error":
+		return slog.LevelError
+	}
+	return slog.LevelInfo
+}
+
+// memoryTuner applies gc_percent, memory_limit and memory_trim, again on
+// every reload. GOGC and GOMEMLIMIT in the environment win over the file.
+type memoryTuner struct {
+	ctx      context.Context
+	log      *slog.Logger
+	trim     time.Duration
+	stopTrim context.CancelFunc
+	limited  bool
+}
+
+func (m *memoryTuner) apply(cfg *config.Config) {
 	if os.Getenv("GOGC") == "" && cfg.GCPercent > 0 {
 		debug.SetGCPercent(cfg.GCPercent)
 	}
-	if os.Getenv("GOMEMLIMIT") == "" && cfg.MemoryLimit > 0 {
-		debug.SetMemoryLimit(int64(cfg.MemoryLimit))
-		log.Debug("memory limit set", "limit", config.FormatSize(int64(cfg.MemoryLimit)))
+	if os.Getenv("GOMEMLIMIT") == "" {
+		if cfg.MemoryLimit > 0 {
+			debug.SetMemoryLimit(int64(cfg.MemoryLimit))
+			m.limited = true
+			m.log.Debug("memory limit set", "limit", config.FormatSize(int64(cfg.MemoryLimit)))
+		} else if m.limited {
+			debug.SetMemoryLimit(math.MaxInt64)
+			m.limited = false
+		}
 	}
-	if cfg.MemoryTrim > 0 {
-		go memoryJanitor(ctx, cfg.MemoryTrim)
+	if cfg.MemoryTrim != m.trim {
+		if m.stopTrim != nil {
+			m.stopTrim()
+			m.stopTrim = nil
+		}
+		m.trim = cfg.MemoryTrim
+		if m.trim > 0 {
+			ctx, cancel := context.WithCancel(m.ctx)
+			m.stopTrim = cancel
+			go memoryJanitor(ctx, m.trim)
+		}
 	}
 }
 
@@ -138,9 +255,8 @@ func memoryJanitor(ctx context.Context, every time.Duration) {
 	}
 }
 
-// resolveEndpoints turns tunnel.endpoints into addresses, or runs the
-// scanner when scan_on_start is set.
-func resolveEndpoints(ctx context.Context, cfg *config.Config, store *warp.Store, log *slog.Logger) ([]netip.AddrPort, error) {
+// resolveConfigured resolves tunnel.endpoints.
+func resolveConfigured(ctx context.Context, cfg *config.Config) ([]netip.AddrPort, error) {
 	var out []netip.AddrPort
 	for _, e := range cfg.Tunnel.Endpoints {
 		rctx, cancel := context.WithTimeout(ctx, 10*time.Second)
@@ -151,7 +267,18 @@ func resolveEndpoints(ctx context.Context, cfg *config.Config, store *warp.Store
 		}
 		out = append(out, ap)
 	}
-	if !cfg.Tunnel.ScanOnStart {
+	return out, nil
+}
+
+// resolveEndpoints turns tunnel.endpoints into addresses, or runs the
+// scanner when scan_on_start is set.
+func resolveEndpoints(ctx context.Context, cfg *config.Config, store *warp.Store, log *slog.Logger) ([]netip.AddrPort, error) {
+	out, err := resolveConfigured(ctx, cfg)
+	if err != nil || !cfg.Tunnel.ScanOnStart {
+		return out, err
+	}
+	if cfg.Tunnel.Transport == config.TransportMASQUE {
+		log.Info("scan_on_start skipped: the scanner finds WireGuard endpoints and the transport is masque")
 		return out, nil
 	}
 

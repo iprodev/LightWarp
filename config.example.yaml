@@ -8,6 +8,8 @@ log_level: info           # debug | info | warn | error
 memory_limit: 0           # soft RAM limit for the Go runtime, e.g. 64MiB (0 = none)
 memory_trim: 30s          # hand unused memory back to the OS this often (0 = Go default)
 gc_percent: 50            # Go GC target (GOGC); lower = less RAM, slightly more CPU
+allow_open_proxy: false   # start even if a proxy port is reachable from other hosts without auth
+                          # (or the API without a token); only for ports a firewall protects
 
 socks_base_port: 40001    # tunnel N gets a SOCKS5 port socks_base_port+N-1 (0 = off)
 http_base_port: 0         # e.g. 41001 for per-tunnel HTTP proxies (0 = off)
@@ -19,16 +21,20 @@ pool:                     # shared ports that spread connections over all health
 
 unique_ip:                # give every tunnel its own exit IP (best effort)
   enabled: false
-  attempts: 4             # changes per tunnel before accepting a duplicate (retried after 30m)
-  replace_accounts: true  # may swap free accounts for spare/new ones to get a different IP
+  attempts: 4             # changes per tunnel before accepting a duplicate (retried after 30m, 1h, 2h... 12h)
+  replace_accounts: true  # may swap free accounts for spare/new ones (the old one is kept as a spare)
+  new_accounts_per_hour: 2  # accounts this feature may register per hour, whole pool (0 = spares only)
 
 proxy:
   idle_timeout: 10m       # close connections without traffic for this long (0 = never)
   max_conns: 4096         # concurrent client connections over all ports (0 = unlimited)
+  max_conns_per_ip: 256   # per public client address, IPv6 per /64; local/private clients exempt (0 = unlimited)
 
 auth:                     # applies to every SOCKS5/HTTP port; empty = no auth
   username: ""
   password: ""
+  max_failures: 10        # wrong logins in a row that ban a public client address (0 = never; also api.token)
+  ban_time: 10m
 
 api:
   listen: 127.0.0.1:9090  # REST API + /metrics; "" disables (status/test/export need it)
@@ -44,8 +50,12 @@ warp:
   delete_on_replace: false
 
 tunnel:
-  endpoints: []           # e.g. ["162.159.192.1:2408", "188.114.97.3:4500"]; empty = Cloudflare default
-  scan_on_start: false    # run the endpoint scanner at start-up and use the fastest results
+  transport: wireguard    # wireguard | masque (HTTP/3 over QUIC: looks like HTTPS on UDP 443)
+  masque:
+    endpoints: []         # e.g. ["162.159.198.1:443"]; empty = from the account + Cloudflare defaults
+    sni: consumer-masque.cloudflareclient.com
+  endpoints: []           # WireGuard, e.g. ["162.159.192.1:2408", "188.114.97.3:4500"]; empty = default
+  scan_on_start: false    # run the WireGuard endpoint scanner at start-up and use the fastest results
   mtu: 1280
   keepalive: 25s
   dns: [1.1.1.1, 1.0.0.1, "2606:4700:4700::1111"]  # resolved inside the tunnel

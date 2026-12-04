@@ -65,7 +65,7 @@ func backend(t *testing.T) *httptest.Server {
 
 func TestSOCKS5Connect(t *testing.T) {
 	be := backend(t)
-	addr := listen(t, &SOCKS5{Pick: picker(), Auth: Auth{Username: "u", Password: "p"}, Log: testLog})
+	addr := listen(t, &SOCKS5{Pick: picker(), Guard: NewGuard(Settings{Auth: Auth{Username: "u", Password: "p"}}), Log: testLog})
 
 	// Wrong password must fail.
 	bad, _ := xproxy.SOCKS5("tcp", addr, &xproxy.Auth{User: "u", Password: "x"}, xproxy.Direct)
@@ -175,7 +175,7 @@ func TestSOCKS5UDPAssociate(t *testing.T) {
 
 func TestHTTPProxy(t *testing.T) {
 	be := backend(t)
-	addr := listen(t, &HTTP{Pick: picker(), Auth: Auth{Username: "u", Password: "p"}, Log: testLog})
+	addr := listen(t, &HTTP{Pick: picker(), Guard: NewGuard(Settings{Auth: Auth{Username: "u", Password: "p"}}), Log: testLog})
 
 	// Plain HTTP with keep-alive, two requests on one connection.
 	pu, _ := url.Parse("http://u:p@" + addr)

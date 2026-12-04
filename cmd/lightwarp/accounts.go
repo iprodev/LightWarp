@@ -101,14 +101,23 @@ func cmdImport(args []string) error {
 	total := 0
 	for _, f := range files {
 		accs, err := warp.ImportFile(ctx, f, client)
-		if err != nil {
+		var skipped *warp.SkippedError
+		if errors.As(err, &skipped) {
+			for _, e := range skipped.Entries {
+				fmt.Fprintf(os.Stderr, "warning: %s: skipped %s\n", f, e)
+			}
+		} else if err != nil {
 			return fmt.Errorf("%s: %w", f, err)
 		}
 		if err := store.Add(accs...); err != nil {
 			return err
 		}
 		for _, a := range accs {
-			fmt.Printf("imported %s from %s (v4=%s)\n", a.Short(), f, a.AddressV4)
+			via := "WireGuard"
+			if a.OnMASQUE() {
+				via = "MASQUE"
+			}
+			fmt.Printf("imported %s from %s (v4=%s, %s)\n", a.Short(), f, a.AddressV4, via)
 		}
 		total += len(accs)
 	}
@@ -130,18 +139,28 @@ func cmdAccounts(args []string) error {
 		return nil
 	}
 	tw := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
-	fmt.Fprintln(tw, "#\tID\tTYPE\tWARP+\tSOURCE\tIPv4\tENDPOINT\tCREATED\tDISABLED")
+	fmt.Fprintln(tw, "#\tID\tTYPE\tWARP+\tSOURCE\tTUNNEL\tIPv4\tENDPOINT\tCREATED\tSTATE")
 	for i, a := range all {
 		typ := a.AccountType
 		if typ == "" {
 			typ = "-"
 		}
-		ep := a.Endpoint
+		ep, tun := a.Endpoint, "wireguard"
+		if a.OnMASQUE() {
+			ep, tun = a.MasqueEndpoint, "masque"
+		}
 		if ep == "" {
 			ep = "-"
 		}
-		fmt.Fprintf(tw, "%d\t%s\t%s\t%v\t%s\t%s\t%s\t%s\t%v\n", i+1, a.Short(), typ, a.WarpPlus, a.Source,
-			a.AddressV4, ep, a.CreatedAt.Format("2006-01-02"), a.Disabled)
+		state := "ok"
+		switch err := a.Validate(); {
+		case err != nil:
+			state = "BROKEN: " + err.Error()
+		case a.Disabled:
+			state = "disabled"
+		}
+		fmt.Fprintf(tw, "%d\t%s\t%s\t%v\t%s\t%s\t%s\t%s\t%s\t%s\n", i+1, shortOrDash(a), typ, a.WarpPlus, dash(a.Source),
+			tun, dash(a.AddressV4), ep, a.CreatedAt.Format("2006-01-02"), state)
 	}
 	return tw.Flush()
 }
@@ -201,4 +220,11 @@ func cmdRemove(args []string) error {
 	}
 	fmt.Printf("removed %s\n", a.Short())
 	return nil
+}
+
+func shortOrDash(a *warp.Account) string {
+	if a.ID == "" && a.PrivateKey.IsZero() {
+		return "-"
+	}
+	return a.Short()
 }

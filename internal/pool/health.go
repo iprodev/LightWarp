@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/iprodev/LightWarp/internal/netutil"
+	"github.com/iprodev/LightWarp/internal/safe"
 	"github.com/iprodev/LightWarp/internal/version"
 	"github.com/iprodev/LightWarp/internal/warp"
 )
@@ -79,13 +80,19 @@ func Trace(ctx context.Context, dial func(ctx context.Context, network, addr str
 }
 
 func (p *Pool) healthLoop() {
-	t := time.NewTicker(p.cfg.Health.Interval)
-	defer t.Stop()
 	for {
+		// Re-read every round: health.interval can change on reload.
+		iv := p.conf().Health.Interval
+		wait := iv
+		if wait <= 0 {
+			wait = 30 * time.Second // disabled: look again later
+		}
 		select {
 		case <-p.ctx.Done():
 			return
-		case <-t.C:
+		case <-time.After(wait):
+		}
+		if iv > 0 {
 			p.restartDown()
 			p.CheckAll()
 		}
@@ -105,14 +112,12 @@ func (p *Pool) restartDown() {
 		if !down || !s.busy.CompareAndSwap(false, true) {
 			continue
 		}
-		p.wg.Add(1)
-		go func(s *Slot) {
-			defer p.wg.Done()
+		p.goSafe("tunnel restart", func() {
 			defer s.busy.Store(false)
 			if err := p.startTunnel(s, a); err != nil {
 				p.log.Warn("tunnel restart failed", "slot", s.Index, "err", err)
 			}
-		}(s)
+		})
 	}
 }
 
@@ -129,6 +134,7 @@ func (p *Pool) CheckAll() {
 		go func(s *Slot) {
 			defer wg.Done()
 			defer func() { <-sem }()
+			defer safe.Recover(p.log, "health check")
 			p.checkSlot(s)
 		}(s)
 	}
@@ -144,9 +150,10 @@ func (p *Pool) checkSlot(s *Slot) {
 	if t == nil {
 		return
 	}
+	cfg := p.conf()
 	started := time.Now()
-	ctx, cancel := context.WithTimeout(p.ctx, p.cfg.Health.Timeout)
-	res, err := Trace(ctx, t.DialContext, p.cfg.Health.URL)
+	ctx, cancel := context.WithTimeout(p.ctx, cfg.Health.Timeout)
+	res, err := Trace(ctx, t.DialContext, cfg.Health.URL)
 	cancel()
 	if p.ctx.Err() != nil {
 		return
@@ -175,7 +182,7 @@ func (p *Pool) checkSlot(s *Slot) {
 		} else {
 			p.log.Debug("health ok", "slot", s.Index, "exit_ip", res.IP, "colo", res.Colo, "latency", res.Latency)
 		}
-		if p.cfg.UniqueIP.Enabled {
+		if cfg.UniqueIP.Enabled {
 			p.enforceUniqueIP()
 		}
 		return
@@ -183,27 +190,27 @@ func (p *Pool) checkSlot(s *Slot) {
 	s.fails++
 	s.lastErr = err.Error()
 	fails := s.fails
-	if fails >= p.cfg.Health.FailThreshold {
+	if fails >= cfg.Health.FailThreshold {
 		s.healthy = false
 	}
 	s.mu.Unlock()
 	p.log.Warn("health check failed", "slot", s.Index, "fails", fails, "err", err)
-	if fails >= p.cfg.Health.FailThreshold && p.ctx.Err() == nil {
-		p.wg.Add(1)
-		go func() { defer p.wg.Done(); p.recover(s) }()
+	if fails >= cfg.Health.FailThreshold && p.ctx.Err() == nil {
+		p.goSafe("tunnel recovery", func() { p.heal(s) })
 	}
 }
 
-// recover rotates the endpoint first; after rotate_limit rotations it
-// replaces a free account (or rebuilds the tunnel when it may not).
-func (p *Pool) recover(s *Slot) {
+// heal rotates the endpoint first; after rotate_limit rotations it replaces
+// a free account (or rebuilds the tunnel when it may not).
+func (p *Pool) heal(s *Slot) {
 	if !s.busy.CompareAndSwap(false, true) {
 		return
 	}
 	defer s.busy.Store(false)
 
+	cfg := p.conf()
 	s.mu.Lock()
-	rot := s.rotations
+	rot, transport := s.rotations, s.transport
 	s.mu.Unlock()
 	a := s.account()
 	if a == nil {
@@ -219,13 +226,13 @@ func (p *Pool) recover(s *Slot) {
 		}
 		s.mu.Unlock()
 	}
-	if rot < p.cfg.Health.RotateLimit && len(p.candidateEndpoints(a)) > 1 {
+	if rot < cfg.Health.RotateLimit && len(p.candidateEndpoints(a, transport)) > 1 {
 		if err := p.Rotate(s.Index); err != nil {
 			p.log.Warn("endpoint rotation failed", "slot", s.Index, "err", err)
 		}
 		return
 	}
-	if p.cfg.Warp.ReplaceDead && a.CanReplace() && (p.cfg.Warp.AutoRegister || p.spare() != nil) {
+	if cfg.Warp.ReplaceDead && a.CanReplace() && (cfg.Warp.AutoRegister || p.spare() != nil) {
 		if err := p.replace(s, false); err == nil {
 			return
 		} else {
@@ -259,7 +266,10 @@ func (p *Pool) Rotate(i int) error {
 	if t == nil || a == nil {
 		return errors.New("slot has no running tunnel")
 	}
-	cands := p.candidateEndpoints(a)
+	s.mu.RLock()
+	transport := s.transport
+	s.mu.RUnlock()
+	cands := p.candidateEndpoints(a, transport)
 	if len(cands) < 2 {
 		return errors.New("only one endpoint configured")
 	}
@@ -282,11 +292,11 @@ func (p *Pool) Rotate(i int) error {
 		s.endpointIdx, s.rotations = idx, s.rotations+1
 		s.mu.Unlock()
 		p.log.Info("endpoint rotated", "slot", s.Index, "from", cur, "to", ep)
-		go func() {
+		p.goSafe("health check", func() {
 			if p.sleep(2 * time.Second) {
 				p.checkSlot(s)
 			}
-		}()
+		})
 		return nil
 	}
 	return errors.New("no other endpoint available")
@@ -305,11 +315,13 @@ func (p *Pool) Replace(i int) error {
 	return p.replace(s, true)
 }
 
+// replace gives the slot another account and drops the old one (it is
+// considered dead).
 func (p *Pool) replace(s *Slot, manual bool) error {
 	old := s.account()
 	repl := p.spare()
 	if repl == nil {
-		if !p.cfg.Warp.AutoRegister && !manual {
+		if !p.conf().Warp.AutoRegister && !manual {
 			return errors.New("no spare account and auto_register is off")
 		}
 		var err error
@@ -325,12 +337,12 @@ func (p *Pool) replace(s *Slot, manual bool) error {
 		p.log.Error("cannot save account", "err", err)
 	}
 	p.log.Info("account replaced", "slot", s.Index, "old", shortOf(old), "new", repl.Short())
-	if old != nil && p.cfg.Warp.DeleteOnReplace && old.CanReplace() {
-		go func() {
+	if old != nil && p.conf().Warp.DeleteOnReplace && old.CanReplace() {
+		p.goSafe("account delete", func() {
 			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 			defer cancel()
 			_ = warp.NewClient(nil).Delete(ctx, old)
-		}()
+		})
 	}
 	s.mu.Lock()
 	s.rotations = 0
@@ -375,6 +387,8 @@ type Status struct {
 	Goroutines int          `json:"goroutines"`
 	Clients    int          `json:"client_conns"`
 	Rejected   uint64       `json:"rejected_conns"`
+	Banned     uint64       `json:"banned_conns"`
+	Transport  string       `json:"transport"`
 	Failovers  uint64       `json:"failovers"`
 	UniqueIPs  int          `json:"unique_exit_ips"`
 	UniqueMode bool         `json:"unique_ip_mode"`
@@ -388,14 +402,15 @@ type Status struct {
 func (p *Pool) Status() Status {
 	var ms runtime.MemStats
 	runtime.ReadMemStats(&ms)
+	cfg := p.conf()
 	st := Status{
 		Version: version.Version, StartedAt: p.started,
 		Uptime: time.Since(p.started).Truncate(time.Second).String(),
 		Count:  len(p.slots), RSSBytes: rss(), HeapBytes: ms.HeapInuse,
 		Goroutines: runtime.NumGoroutine(),
-		Clients:    p.limits.Conns.Active(), Rejected: p.limits.Conns.Rejected(),
-		Failovers: p.failovers.Load(),
-		PoolSocks: p.cfg.Pool.Socks, PoolHTTP: p.cfg.Pool.HTTP, Strategy: p.cfg.Pool.Strategy,
+		Clients:    p.guard.Active(), Rejected: p.guard.Rejected(), Banned: p.guard.Banned(),
+		Failovers: p.failovers.Load(), Transport: cfg.Tunnel.Transport,
+		PoolSocks: cfg.Pool.Socks, PoolHTTP: cfg.Pool.HTTP, Strategy: cfg.Pool.Strategy,
 	}
 	if st.Strategy == "" {
 		st.Strategy = "round_robin"
@@ -416,6 +431,6 @@ func (p *Pool) Status() Status {
 	}
 	st.UniqueIPs = len(ips)
 	markDuplicates(st.Slots)
-	st.UniqueMode = p.cfg.UniqueIP.Enabled
+	st.UniqueMode = cfg.UniqueIP.Enabled
 	return st
 }

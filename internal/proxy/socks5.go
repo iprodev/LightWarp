@@ -14,6 +14,8 @@ import (
 	"sync/atomic"
 	"syscall"
 	"time"
+
+	"github.com/iprodev/LightWarp/internal/safe"
 )
 
 const (
@@ -39,21 +41,21 @@ const (
 
 // SOCKS5 is a SOCKS5 server (CONNECT and UDP ASSOCIATE, RFC 1928/1929).
 type SOCKS5 struct {
-	Pick   Picker
-	Auth   Auth
-	Log    *slog.Logger
-	Limits Limits
+	Pick Picker
+	Log  *slog.Logger
+	// Guard holds the credentials, limits and timeouts shared by all
+	// front-ends (nil = no authentication, no limits).
+	Guard *Guard
 }
 
 // Serve accepts connections until ln is closed.
 func (s *SOCKS5) Serve(ln net.Listener) error {
-	return serve(ln, s.Log, s.Limits.Conns, s.handle)
+	return serve(ln, s.Log, s.Guard, s.handle)
 }
 
-func (s *SOCKS5) handle(c net.Conn) {
-	defer c.Close()
+func (s *SOCKS5) handle(c net.Conn, set *Settings) {
 	_ = c.SetDeadline(time.Now().Add(30 * time.Second))
-	if err := s.negotiate(c); err != nil {
+	if err := s.negotiate(c, set.Auth); err != nil {
 		return
 	}
 	cmd, target, err := readRequest(c)
@@ -66,15 +68,15 @@ func (s *SOCKS5) handle(c net.Conn) {
 	}
 	switch cmd {
 	case cmdConnect:
-		s.connect(c, target)
+		s.connect(c, target, set)
 	case cmdAssociate:
-		s.associate(c)
+		s.associate(c, set)
 	default:
 		writeReply(c, repCmdNotSupported, nil)
 	}
 }
 
-func (s *SOCKS5) negotiate(c net.Conn) error {
+func (s *SOCKS5) negotiate(c net.Conn, auth Auth) error {
 	var hdr [2]byte
 	if _, err := io.ReadFull(c, hdr[:]); err != nil {
 		return err
@@ -87,7 +89,7 @@ func (s *SOCKS5) negotiate(c net.Conn) error {
 		return err
 	}
 	want := byte(0x00)
-	if s.Auth.Enabled() {
+	if auth.Enabled() {
 		want = 0x02
 	}
 	found := false
@@ -124,10 +126,12 @@ func (s *SOCKS5) negotiate(c net.Conn) error {
 	if _, err := io.ReadFull(c, pass); err != nil {
 		return err
 	}
-	if !s.Auth.Check(string(user), string(pass)) {
+	if !auth.Check(string(user), string(pass)) {
 		_, _ = c.Write([]byte{0x01, 0x01})
+		s.loginFailed(c.RemoteAddr())
 		return errors.New("bad credentials")
 	}
+	s.Guard.LoginOK(c.RemoteAddr())
 	_, err := c.Write([]byte{0x01, 0x00})
 	return err
 }
@@ -272,7 +276,13 @@ func containsFold(s, sub string) bool {
 	return false
 }
 
-func (s *SOCKS5) connect(c net.Conn, t target) {
+func (s *SOCKS5) loginFailed(client net.Addr) {
+	if banned, until := s.Guard.LoginFailed(client); banned {
+		s.Log.Warn("client banned after repeated wrong proxy logins (auth.max_failures)", "client", clientKey(client), "until", until.Format(time.RFC3339))
+	}
+}
+
+func (s *SOCKS5) connect(c net.Conn, t target, set *Settings) {
 	d, done, err := s.Pick(c.RemoteAddr())
 	if err != nil {
 		writeReply(c, replyCode(err), nil)
@@ -293,12 +303,12 @@ func (s *SOCKS5) connect(c net.Conn, t target) {
 	}
 	writeReply(c, repSuccess, &bound)
 	_ = c.SetDeadline(time.Time{})
-	relay(c, up, s.Limits.IdleTimeout)
+	relay(c, up, set.IdleTimeout)
 }
 
 // --- UDP ASSOCIATE -----------------------------------------------------------
 
-func (s *SOCKS5) associate(c net.Conn) {
+func (s *SOCKS5) associate(c net.Conn, set *Settings) {
 	d, done, err := s.Pick(c.RemoteAddr())
 	if err != nil {
 		writeReply(c, replyCode(err), nil)
@@ -317,13 +327,13 @@ func (s *SOCKS5) associate(c net.Conn) {
 	writeReply(c, repSuccess, &bound)
 	_ = c.SetDeadline(time.Time{})
 
-	a := &udpAssoc{dialer: d, client: uc, clientIP: clientIP, log: s.Log, idle: s.Limits.IdleTimeout}
+	a := &udpAssoc{dialer: d, client: uc, clientIP: clientIP, log: s.Log, idle: set.IdleTimeout}
 	a.touch()
-	go func() {
+	safe.Go(s.Log, "udp associate", func() {
 		// The association lives as long as the control connection.
 		_, _ = io.Copy(io.Discard, c)
 		a.close()
-	}()
+	})
 	a.run()
 	c.Close()
 }
@@ -382,7 +392,7 @@ func (a *udpAssoc) remote(v6 bool) (net.PacketConn, error) {
 	} else {
 		a.remote4 = pc
 	}
-	go a.fromRemote(pc)
+	safe.Go(a.log, "udp associate", func() { a.fromRemote(pc) })
 	return pc, nil
 }
 

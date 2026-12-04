@@ -19,11 +19,11 @@ import (
 func TestEndpointOrderByHostFamily(t *testing.T) {
 	a := &warp.Account{Endpoint: "162.159.192.7:2408", EndpointV6: "[2606:4700:d0::a29f:c007]:2408"}
 	p := &Pool{hostV4: true, hostV6: true}
-	if c := p.candidateEndpoints(a); c[0] != a.Endpoint || !contains(c, a.EndpointV6) {
+	if c := p.candidateEndpoints(a, config.TransportWireGuard); c[0] != a.Endpoint || !contains(c, a.EndpointV6) {
 		t.Fatalf("dual-stack order: %v", c)
 	}
 	p = &Pool{hostV4: false, hostV6: true}
-	c := p.candidateEndpoints(a)
+	c := p.candidateEndpoints(a, config.TransportWireGuard)
 	if c[0] != a.EndpointV6 {
 		t.Fatalf("IPv6-only must start with the account's IPv6 endpoint: %v", c)
 	}

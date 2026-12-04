@@ -145,7 +145,7 @@ func TestPoolEndToEnd(t *testing.T) {
 
 	// The shared port rotates over all tunnels.
 	seen := map[string]int{}
-	hc := socksClient(t, p.cfg.Pool.Socks)
+	hc := socksClient(t, p.conf().Pool.Socks)
 	for i := 0; i < 3*n; i++ {
 		seen[get(t, hc, who)]++
 	}
@@ -154,7 +154,7 @@ func TestPoolEndToEnd(t *testing.T) {
 	}
 
 	// Bulk transfer through the pool HTTP port.
-	pu, _ := url.Parse("http://" + p.cfg.Pool.HTTP)
+	pu, _ := url.Parse("http://" + p.conf().Pool.HTTP)
 	big := &http.Client{Transport: &http.Transport{Proxy: http.ProxyURL(pu)}, Timeout: 20 * time.Second}
 	if got := get(t, big, "http://"+fakewarp.ServerIP+"/blob"); len(got) != 2<<20 {
 		t.Fatalf("blob size %d", len(got))
@@ -173,7 +173,7 @@ func TestPoolStickyAndFailover(t *testing.T) {
 	const n = 3
 	p, srv := startPool(t, n, "sticky")
 	who := "http://" + fakewarp.ServerIP + "/whoami"
-	hc := socksClient(t, p.cfg.Pool.Socks)
+	hc := socksClient(t, p.conf().Pool.Socks)
 	first := get(t, hc, who)
 	for i := 0; i < 4; i++ {
 		if got := get(t, hc, who); got != first {
@@ -196,8 +196,8 @@ func TestPoolStickyAndFailover(t *testing.T) {
 
 func TestPoolMarksDeadTunnels(t *testing.T) {
 	p, srv := startPool(t, 2, "round_robin")
-	p.cfg.Health.Timeout = 700 * time.Millisecond
-	p.cfg.Health.FailThreshold = 1
+	p.conf().Health.Timeout = 700 * time.Millisecond
+	p.conf().Health.FailThreshold = 1
 	srv.Close() // the edge disappears
 	p.CheckAll()
 	deadline := time.Now().Add(10 * time.Second)

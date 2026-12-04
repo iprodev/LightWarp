@@ -6,27 +6,30 @@
 
 [English](README.md) · [فارسی](README.fa.md) · **کوردی** · [中文](README.zh-CN.md)
 
-**پوولێکی پرۆکسی SOCKS5/HTTP ی زۆر سووک لەسەر Cloudflare WARP، بە WireGuard لە بۆشایی بەکارهێنەردا (userspace).**
+**پوولێکی پرۆکسی SOCKS5/HTTP ی زۆر سووک لەسەر Cloudflare WARP، بە WireGuard لە بۆشایی بەکارهێنەردا (userspace) یان MASQUE (HTTP/3).**
 
-LightWarp ژمارەی N ئەکاونتی بێبەرامبەر (یان WARP+) ی Cloudflare WARP دەگۆڕێت بۆ N پرۆکسی SOCKS5/HTTP. هەر پرۆکسییەک لە تونێلی WARP ی خۆیەوە دەردەچێت. پۆرتێکی خولاوەش (rotating) هەیە کە پەیوەندییەکان بەسەر هەموو تونێلە تەندروستەکاندا دابەش دەکات. هەموو تونێلەکان لەناو **یەک باینەری بچووک و ستاتیکی Go** دا کار دەکەن. پێویستی بە root، `/dev/net/tun`، WireGuard ی کێرنێڵ، network namespace یان Docker نییە.
+LightWarp ژمارەی N ئەکاونتی بێبەرامبەر (یان WARP+) ی Cloudflare WARP دەگۆڕێت بۆ N پرۆکسی SOCKS5/HTTP. هەر پرۆکسییەک لە تونێلی WARP ی خۆیەوە دەردەچێت. پۆرتێکی خولاوەش (rotating) هەیە کە پەیوەندییەکان بەسەر هەموو تونێلە تەندروستەکاندا دابەش دەکات. هەموو تونێلەکان لەناو **یەک باینەری بچووک و ستاتیکی Go** دا کار دەکەن. پێویستی بە root، `/dev/net/tun`، WireGuard ی کێرنێڵ، network namespace یان Docker نییە. تونێلەکان بە WireGuard کار دەکەن، یان بە **MASQUE**، پرۆتۆکۆڵی HTTP/3 ی کڵاینتی فەرمی کە لەسەر UDP 443 وەک HTTPS ی ئاسایی دەردەکەوێت و لەو شوێنانەی WireGuard داخراوە بەکەڵک دێت.
 
 هەر ئەکاونتێکی WARP پۆرتی تایبەتی خۆی هەیە، بە شێوەی بنەڕەتی هەموو شتێک تەنها لەسەر 127.0.0.1 گوێ دەگرێت، و دامەزرێنەرێکی یەک‌هێڵی وەک خزمەتگوزاری systemd لەگەڵ فەرمانەکانی `status` و `test` و `export` ڕێکی دەخات. لە جیاتی یەک پرۆسە بۆ هەر پرۆکسییەک، هەموو تونێلەکان لە یەک پرۆسەدا کار دەکەن کە بۆ کەمترین بەکارهێنانی RAM ڕێکخراوە.
 
 ## بەکارهێنانی RAM
 
-ئەم ژمارانە بە خودی باینەرییەکە و بەرامبەر سێرڤەرێکی ساختەی WARP لەسەر هەمان سیستەم (`tools/fakewarp`) لەسەر Linux amd64 پێوراون. «لەژێر بار» واتە چوار داگرتنی هاوکاتی ٢ مێگابایتی بۆ هەر تونێلێک.
+ئەم ژمارانە بە خودی باینەرییەکە و بەرامبەر سێرڤەرێکی ساختەی WARP لەسەر هەمان سیستەم (`tools/fakewarp`، و `-masque` بۆ سێرڤەری MASQUE) لەسەر Linux amd64 پێوراون. «لەژێر بار» واتە چوار داگرتنی هاوکاتی ٢ مێگابایتی بۆ هەر تونێلێک.
 
 <div dir="ltr">
 
-| تونێل | RSS لە کاتی بێکاری | زۆرترین RSS لەژێر بار | بیرگەی anon لە کاتی بێکاری |
-|------:|------:|------:|------:|
-| 1  | 15 MB | 18 MB | 2.8 MB |
-| 12 | 19 MB | 32 MB | 6.3 MB |
-| 50 | 28 MB | 68 MB | 15 MB  |
+| تونێل | گواستنەوە | RSS لە کاتی بێکاری | زۆرترین RSS لەژێر بار | بیرگەی anon لە کاتی بێکاری |
+|------:|------|------:|------:|------:|
+| 1  | WireGuard | 17 MB | 20 MB | 3.3 MB |
+| 12 | WireGuard | 21 MB | 32 MB | 7.3 MB |
+| 50 | WireGuard | 30 MB | 82 MB | 16 MB  |
+| 1  | MASQUE    | 18 MB | 20 MB | 3.5 MB |
+| 12 | MASQUE    | 22 MB | 37 MB | 7.6 MB |
+| 50 | MASQUE    | 31 MB | 79 MB | 17 MB  |
 
 </div>
 
-نزیکەی ١٢ مێگابایت لەو RSS ە پەڕەکانی کۆدی خودی باینەرییەکەن. ئەم پەڕانە پشتیان بە فایل بەستووە، هاوبەشن و تەنها جارێک حیساب دەکرێن، بۆیە هەر تونێلێکی بێکاری زیادە تەنها نزیکەی **٠٫٣ مێگابایت** تێدەچێت. دوای تەقینەوەیەکی ترافیک، بیرگە لە ماوەی نزیکەی یەک خولەکدا دەگەڕێتەوە بۆ ئاستی بێکاری. ئەم ژمارانە لەسەر ئامێرێکی مەجازیی ٢ ناوکی وەرگیراون. `tunnel.workers` (بنەڕەت ٢) ژمارەی goroutine ەکانی شفرەکردنی هەر تونێلێک سنووردار دەکات، بۆیە لەسەر سێرڤەرە فرە-ناوکەکانیش تێچووی هەر تونێلێک وەک خۆی دەمێنێتەوە.
+نزیکەی ١٣ مێگابایت لەو RSS ە پەڕەکانی کۆدی خودی باینەرییەکەن. ئەم پەڕانە پشتیان بە فایل بەستووە، هاوبەشن و تەنها جارێک حیساب دەکرێن، بۆیە هەر تونێلێکی بێکاری زیادە تەنها نزیکەی **٠٫٣ مێگابایت** تێدەچێت. دوای تەقینەوەیەکی ترافیک، پاککەرەوەی بیرگە بیرگەی ئازادکراو دەگەڕێنێتەوە بۆ سیستەم، و لەگەڵ داخرانی پەیوەندییەکان RSS بەرەو ئاستی بێکاری دەگەڕێتەوە. ئەم ژمارانە لەسەر ئامێرێکی مەجازیی ٢ ناوکی وەرگیراون. `tunnel.workers` (بنەڕەت ٢) ژمارەی goroutine ەکانی شفرەکردنی هەر تونێلێک سنووردار دەکات، بۆیە لەسەر سێرڤەرە فرە-ناوکەکانیش تێچووی هەر تونێلێک وەک خۆی دەمێنێتەوە.
 
 بۆچی ئەوەندە سووکە:
 
@@ -41,15 +44,19 @@ LightWarp ژمارەی N ئەکاونتی بێبەرامبەر (یان WARP+) ی
 * N تونێلی WARP بۆ N پۆرتی SOCKS5 (`40001…`)، پۆرتی HTTP ی ئارەزوومەندانە بۆ هەر تونێلێک، و **پۆرتی خولاوەی SOCKS5 (`40000`) و HTTP (`41000`)**. ستراتیژییەکان: `round_robin`، `random`، `least_conn` و `sticky` (هەمان IP ی کڵاینت هەمیشە دەچێتە هەمان تونێل).
 * SOCKS5 بە `CONNECT` و **`UDP ASSOCIATE`**، و HTTP بە `CONNECT` و داواکاری ئاسایی و keep-alive. ناسینەوە بە ناوی بەکارهێنەر و وشەی نهێنی ئارەزوومەندانەیە. DNS لەناو تونێلەکەدا چارەسەر دەکرێت (`socks5h`).
 * **تۆمارکردنی خۆکاری ئەکاونت** بە پەنجەمۆری TLS ی ئەپی ئەندرۆید. سنووری نزیکەی ٦ تۆمارکردنی یەک لە دوای یەکی کلاودفلێر ڕەچاو دەکرێت (چاوەڕوانی دوای HTTP 429). دەتوانێت لە ڕێگەی تونێلێکی کارا تۆمار بکات و کلیلی WARP+ ـیش جێبەجێ دەکات.
-* **هاوردەکردن (import)** ی فایلی `.conf` ی WireGuard (دەرهاویشتەی wgcf، warp-plus و Hiddify، لەگەڵ هێڵی `Reserved =`)، فایلی `wgcf-account.toml` یان `accounts.json` ی LightWarp ێکی تر.
+* **هاوردەکردن (import)** ی فایلی `.conf` ی WireGuard (دەرهاویشتەی wgcf، warp-plus و Hiddify، لەگەڵ هێڵی `Reserved =`)، فایلی `wgcf-account.toml`، فایلی `config.json` ی کڵاینتێکی MASQUE یان `accounts.json` ی LightWarp ێکی تر (تۆمارە تێکچووەکان پشتگوێ دەخرێن و ڕاپۆرت دەکرێن).
 * **پشکنینی تەندروستی** بە `/cdn-cgi/trace` کە IP ی دەرچوون، داتاسێنتەر، وڵات و دواکەوتن تۆمار دەکات. تونێلی تێکچوو سەرەتا لە خولانەوە دەردەهێنرێت، پاشان endpoint ەکەی لە شوێنی خۆیدا دەگۆڕدرێت، و لە کۆتاییدا ئەکاونتە بێبەرامبەرەکەی جێگۆڕکێ دەکرێت. ئەکاونتە هاوردەکراوەکان و WARP+ هەرگیز بە خۆکاری فڕێ نادرێن.
+* **دوو جۆر گواستنەوە**: WireGuard (بنەڕەت) یان **MASQUE** (`tunnel.transport: masque`): پاکەتەکانی IP لەناو datagram ەکانی HTTP/3 لەسەر QUIC بۆ UDP 443، وەک دۆخە نوێیەکەی کڵاینتی فەرمی. ئەکاونتەکان بە خۆکاری بۆی تۆمار (enroll) دەکرێن.
 * **Failover لەسەر پۆرتە خولاوەکان**: ئەگەر تونێلی هەڵبژێردراو مردوو بێت، پەیوەندییەکە لەسەر تونێلێکی تر دووبارە تاقی دەکرێتەوە، و هەڵە یەک لە دوای یەکەکان لە جیاتی چاوەڕوانی خولی داهاتوو، دەستبەجێ پشکنینی تەندروستی دەست پێدەکەن.
-* **سنوورەکان**: پەیوەندییە بێکارەکان، نیوە-داخراوەکانیش، دوای `proxy.idle_timeout` (١٠ خولەک) دادەخرێن، و `proxy.max_conns` (٤٠٩٦) سنووری ژمارەی کڵاینتە هاوکاتەکانە.
-* **IP ی دەرچوونی تاک** (`unique_ip.enabled`، بە شێوەی بنەڕەتی کوژاوە): ئەگەر دوو تونێلی تەندروست هەمان IP ی دەرچوونیان هەبێت، ئەو تونێلەی زووتر ئەو IP ـەی وەرگرتووە دەیهێڵێتەوە و ئەوی تر دەگۆڕدرێت: سەرەتا بە endpoint ێکی نوێ، و بۆ ئەکاونتە بێبەرامبەرەکان دواتر بە ئەکاونتێکی یەدەگ یان تازە تۆمارکراو. دوای `unique_ip.attempts` (٤) جار گۆڕین، IP ە دووبارەکە دەهێڵێتەوە و ٣٠ خولەک دواتر دووبارە هەوڵ دەداتەوە. WARP زۆرجار IPv4 ی دەرچوون لە نێوان ئەکاونتەکاندا هاوبەش دەکات، بۆیە ئەمە گەرەنتی نییە. بەراوردەکە لەسەر هەمان جۆری ناونیشان دەکرێت کە پشکنینی تەندروستی بەکاری دەهێنێت (IPv4، یان IPv6 لەگەڵ `ip_preference: ipv6`). `lightwarp status` دووبارەکان بە `(dup)` نیشان دەدات.
+* **سەلامەت بە شێوەی بنەڕەتی**: پرۆکسیی کراوەی بێ وشەی نهێنی دەست پێناکات، ژمارەی پەیوەندیی هەر کڵاینتێک سنووردارە، دوای چەند وشەی نهێنیی هەڵە IP قەدەغە (ban) دەکرێت، قەبارەی سەردێڕی HTTP سنووردارە، و کێشەی یەک کڵاینت هەرگیز تونێلەکانی تر لە کار ناخات. بەشی [ئاسایش](#ئاسایش) ببینە.
+* **سنوورەکان**: پەیوەندییە بێکارەکان، نیوە-داخراوەکانیش، دوای `proxy.idle_timeout` (١٠ خولەک) دادەخرێن، `proxy.max_conns` (٤٠٩٦) سنووری کڵاینتە هاوکاتەکانە و `proxy.max_conns_per_ip` (٢٥٦) سنووری یەک ناونیشانی گشتی.
+* **Reload بەبێ دووبارە دەستپێکردنەوە**: `systemctl reload lightwarp`، `kill -HUP` یان `lightwarp reload` گۆڕانکارییەکانی فایلی ڕێکخستن لە شوێنی خۆیدا جێبەجێ دەکات.
+* **`lightwarp doctor`** کاتژمێر، DNS (لەگەڵ وەڵامە ساختەکان)، UDP/WireGuard، QUIC/MASQUE، API ی WARP و خزمەتگوزارییە کاراکە دەپشکنێت و دەڵێت چی بگۆڕیت.
+* **IP ی دەرچوونی تاک** (`unique_ip.enabled`، بە شێوەی بنەڕەتی کوژاوە): ئەگەر دوو تونێلی تەندروست هەمان IP ی دەرچوونیان هەبێت، ئەو تونێلەی زووتر ئەو IP ـەی وەرگرتووە دەیهێڵێتەوە و ئەوی تر دەگۆڕدرێت: سەرەتا بە endpoint ێکی نوێ، و بۆ ئەکاونتە بێبەرامبەرەکان دواتر بە ئەکاونتێکی یەدەگ یان تازە تۆمارکراو. ئەکاونتە کۆنەکە هێشتا کار دەکات و وەک یەدەگ دەپارێزرێت، و بۆ ئەم کارە لە هەموو پوولەکەدا زۆرترین `unique_ip.new_accounts_per_hour` (٢) ئەکاونت لە کاتژمێرێکدا تۆمار دەکرێت. دوای `unique_ip.attempts` (٤) جار گۆڕین، تونێلەکە IP ە دووبارەکە دەهێڵێتەوە و دوای ٣٠ خولەک، پاشان ١ کاتژمێر، ٢ کاتژمێر... تا ١٢ کاتژمێر دووبارە هەوڵ دەداتەوە. WARP زۆرجار IPv4 ی دەرچوون لە نێوان ئەکاونتەکاندا هاوبەش دەکات، بۆیە ئەمە گەرەنتی نییە. بەراوردەکە لەسەر هەمان جۆری ناونیشان دەکرێت کە پشکنینی تەندروستی بەکاری دەهێنێت (IPv4، یان IPv6 لەگەڵ `ip_preference: ipv6`). `lightwarp status` دووبارەکان بە `(dup)` نیشان دەدات.
 * **پشکنەری endpoint** کە handshake ێکی ڕاستەقینەی WireGuard بۆ IP و پۆرتی هەڕەمەکی لە مەودای WARP دەنێرێت و ئەنجامەکان بەپێی RTT ڕیز دەکات. دەتوانێت لە کاتی دەستپێکردنیشدا بە خۆکاری کار بکات (`scan_on_start`).
 * **هەڵبژاردنەکانی دژە DPI**: بایتەکانی `reserved` ی کلاودفلێر، پاکەتی «noise» ی ئارەزوومەندانە پێش هەر handshake ێک، و endpoint و پۆرتی دڵخواز.
 * هەڵبژاردنی IPv4 یان IPv6 لەناو تونێلدا (`ip_preference: ipv6` بۆ دەرچوون بە IPv6 ی WARP). لەسەر سێرڤەرە تەنها-IPv6 ەکان، endpoint ە IPv6 ەکانی WARP بە خۆکاری بەکاردەهێنرێن.
-* REST API، مەتریکی Prometheus لەسەر `/metrics` و فەرمانەکانی `status`، `test`، `export`، `rotate` و `replace`.
+* REST API، مەتریکی Prometheus لەسەر `/metrics` و فەرمانەکانی `status`، `test`، `export`، `rotate`، `replace`، `reload` و `doctor`.
 * باینەری ستاتیک بۆ لینوکس (amd64، arm64، armv6/7، 386، mips/mipsle softfloat بۆ OpenWrt، mips64، riscv64 و loong64)، ئەندرۆید/Termux، macOS، ویندۆز و FreeBSD، لەگەڵ وێنەی Docker ی فرە-ئارکیتێکچەر.
 
 ## دامەزراندن
@@ -64,7 +71,9 @@ curl -fsSL https://raw.githubusercontent.com/iprodev/LightWarp/main/install.sh |
 
 </div>
 
-هەڵبژاردنەکان: `--count 12`، `--listen 0.0.0.0`، `--user U --pass P`، `--port 40001`، `--version v0.1.0` و `--uninstall [--purge]`. خزمەتگوزارییەکە بە بەکارهێنەری بێ‌دەسەڵاتی `lightwarp` و لەگەڵ سنووردارکردنەکانی ئاسایشی systemd کار دەکات. ڕێکخستنەکان لە `/etc/lightwarp/config.yaml` و ئەکاونتەکان لە `/var/lib/lightwarp` پاشەکەوت دەکرێن.
+هەڵبژاردنەکان: `--count 12`، `--listen 0.0.0.0`، `--user U --pass P`، `--open`، `--port 40001`، `--version v0.3.0` و `--uninstall [--purge]`. خزمەتگوزارییەکە بە بەکارهێنەری بێ‌دەسەڵاتی `lightwarp` و لەگەڵ سنووردارکردنەکانی ئاسایشی systemd کار دەکات. ڕێکخستنەکان لە `/etc/lightwarp/config.yaml` و ئەکاونتەکان لە `/var/lib/lightwarp` پاشەکەوت دەکرێن.
+
+بە `--listen 0.0.0.0` و بەبێ `--user/--pass`، دامەزرێنەر وشەیەکی نهێنی دروست دەکات و نیشانی دەدات (`--open` ئەمە ناکات، بۆ ئەو پۆرتانەی فایەروۆڵ دەیانپارێزێت). لە کاتی نوێکردنەوەدا، سەرەتا ڕێکخستنی ئێستا بە وەشانە نوێیەکە دەپشکنێت و ئەگەر وەشانە نوێیەکە پێی دەست پێنەکات، بەبێ هیچ گۆڕانکارییەک دەوەستێت.
 
 فەرمانەکانی ئەکاونت (`sudo lightwarp register`، `import`، `license` و `remove`) کاتێک خزمەتگوزارییەکە کار دەکات سەلامەتن: فایلی ئەکاونتەکان لە کاتی گۆڕانکاریدا قفڵ دەکرێت و خاوەنەکەی دەپارێزرێت، و خزمەتگوزارییەکە ئەکاونتە نوێیەکان وەک یەدەگ وەردەگرێت.
 
@@ -84,6 +93,8 @@ docker run -d --name lightwarp --restart unless-stopped \
 یان [`docker-compose.yml`](docker-compose.yml) بەکاربهێنە.
 
 وێنەکە `HEALTHCHECK` ێکی ناوخۆیی هەیە (`lightwarp status -q`)، بۆیە کاتێک تونێلێک تێکدەچێت، `docker ps` کۆنتەینەرەکە بە unhealthy نیشان دەدات.
+
+ڕێکخستنی کۆنتەینەرەکە `allow_open_proxy: true` ی تێدایە: لەناو کۆنتەینەردا پۆرتەکان تەنها لەو شوێنە بەردەستن کە publish یان دەکەیت، و نموونەکان لەسەر 127.0.0.1 publish دەکەن. ئەگەر لەسەر ناونیشانێکی گشتی publish دەکەیت، ڕێکخستنێک لەگەڵ `auth.username`/`auth.password` و `api.token` mount بکە. فەرمانی `docker kill -s HUP lightwarp` ڕێکخستنەکە reload دەکات.
 
 ### باینەری تاک و ئەندرۆید/Termux
 
@@ -137,7 +148,10 @@ lightwarp accounts                       list stored accounts
 lightwarp license 3 XXXX-XXXX-XXXX       apply a WARP+ key to account #3
 lightwarp remove 3 [--delete]            drop an account
 lightwarp scan [-n 300] [--top 10] [-o endpoints.txt] [--noise 5] [-6]
+lightwarp reload                         apply a changed config file (same as SIGHUP)
+lightwarp doctor [--json]                what blocks WARP on this host/network?
 lightwarp config > config.yaml           commented default configuration
+lightwarp config check [-c FILE]         validate a config file
 ```
 
 </div>
@@ -152,25 +166,73 @@ lightwarp config > config.yaml           commented default configuration
 count: 12
 listen: 0.0.0.0              # expose per-tunnel ports (set auth!)
 public_host: 203.0.113.10    # address "lightwarp export" prints (default: auto)
-auth: {username: me, password: secret}
+auth: {username: me, password: secret, max_failures: 10, ban_time: 10m}
 pool: {socks: 0.0.0.0:40000, http: 0.0.0.0:41000, strategy: least_conn}
 tunnel:
-  endpoints: ["162.159.192.1:2408", "188.114.97.3:4500"]
+  transport: masque          # HTTP/3 instead of WireGuard
+  endpoints: ["162.159.192.1:2408", "188.114.97.3:4500"]   # WireGuard
   ip_preference: ipv6        # leave through WARP IPv6
   noise: {count: 5}          # filtered networks
-proxy: {idle_timeout: 10m, max_conns: 4096}
+proxy: {idle_timeout: 10m, max_conns: 4096, max_conns_per_ip: 256}
 unique_ip: {enabled: true}   # one exit IP per tunnel (best effort)
 memory_limit: 64MiB          # RAM cap for small VPSes/routers
 ```
 
 </div>
 
+## Reload بەبێ دووبارە دەستپێکردنەوە
+
+فایلی ڕێکخستن دەستکاری بکە، پاشان یەکێک لەمانە جێبەجێ بکە:
+
+<div dir="ltr">
+
+```bash
+sudo systemctl reload lightwarp      # systemd (sends SIGHUP)
+kill -HUP $(pidof lightwarp)         # anywhere
+lightwarp reload                     # through the API, also on Windows
+```
+
+</div>
+
+ناوی بەکارهێنەر و وشەی نهێنی، سنوورەکان، قەدەغەکردنەکان، ستراتیژیی پوول، ڕێکخستنەکانی health، `unique_ip`، `warp` و بیرگە، `log_level` و `api.token` دەستبەجێ بۆ پەیوەندییە نوێیەکان جێبەجێ دەبن. گۆڕینی ڕێکخستنەکانی `tunnel` (جۆری گواستنەوە، MTU، DNS، endpoint ەکان...) تونێلەکان یەک لە دوای یەک لە نوێوە دروست دەکاتەوە تا پوولەکە لەو ماوەیەدا کار بکات. `data_dir`، `count`، ناونیشان و پۆرتەکانی listen و `api.listen` پێویستیان بە دووبارە دەستپێکردنەوە هەیە؛ reload ئەمە ڕادەگەیەنێت و بەهای ئێستایان دەپارێزێت. فایلێک کە هەڵەی تێدایە، یان پرۆکسی بەبێ وشەی نهێنی کراوە دەهێڵێتەوە، ڕەت دەکرێتەوە و هیچ ناگۆڕێت.
+
+## MASQUE (HTTP/3)
+
+<div dir="ltr">
+
+```yaml
+tunnel:
+  transport: masque
+```
+
+</div>
+
+MASQUE پاکەتەکانی IP ی تونێل لەناو datagram ەکانی HTTP/3 (CONNECT-IP، RFC 9484) لەسەر QUIC دەنێرێت؛ هەمان پرۆتۆکۆڵ کە کڵاینتی فەرمیی WARP جگە لە WireGuard هەیەتی. لەسەر تۆڕ وەک هەر پەیوەندییەکی HTTP/3 ی تر بۆ UDP 443 دەردەکەوێت، و لەو تۆڕانەی WireGuard دادەخەن یان خاوی دەکەن یارمەتی دەدات.
+
+* ئەو ئەکاونتانەی LightWarp تۆماری کردوون (یان لەگەڵ تۆکنی API هاوردە کراون) بە خۆکاری بۆ MASQUE تۆمار دەکرێن: کلیلێکی نوێی ECDSA بۆ API ی WARP دەنێردرێت و لە `accounts.json` پاشەکەوت دەکرێت. کلاودفلێر بۆ هەر ئامێرێک تەنها یەک کلیل ڕادەگرێت، بۆیە گەڕانەوە بۆ `wireguard` کلیلی WireGuard دووبارە تۆمار دەکاتەوە. ئەکاونتەکانی فایلی `.conf` ی WireGuard تۆکنیان نییە و لەسەر WireGuard دەمێننەوە.
+* endpoint ەکان: ئەو ناونیشانەی API دەیگەڕێنێتەوە (`162.159.198.1` و بۆ IPv6 `2606:4700:103::1`) لەسەر UDP 443، پاشان پۆرتەکانی 500، 1701، 4500، 4443، 8443 و 8095. بە `tunnel.masque.endpoints` دەتوانیت بیانگۆڕیت. خولانەوە و چاککردنەوە وەک WireGuard کار دەکەن و پەیوەندیی QUIC ی پچڕاو خۆی دووبارە دەبەسترێتەوە.
+* بڕوانامەی TLS ی سێرڤەر بە کلیلەکەی API پین (pin) دەکرێت.
+* پشکنەرەکە و `scan_on_start` تایبەتن بە WireGuard؛ `lightwarp doctor` نیشان دەدات ئایا QUIC لە تۆڕەکەتەوە دەگاتە سێرڤەری MASQUE یان نا.
+* بەکارهێنانی RAM نزیکەی وەک WireGuard ە (خشتەی سەرەوە)؛ باینەرییەکە بەهۆی کتێبخانەی QUIC نزیکەی ١٫٧ مێگابایت گەورەتر بووە.
+
+## ئاسایش
+
+* **پرۆکسیی کراوەی بێ‌ئاگا قەدەغەیە.** ئەگەر پۆرتێکی پرۆکسی (`listen`، `pool.socks`، `pool.http`) بەبێ `auth`، یان API (`api.listen`) بەبێ `api.token`، لە سیستەمەکانی ترەوە بەردەست بێت، LightWarp دەست پێناکات. لەسەر 127.0.0.1 گوێ بگرە، وشەی نهێنی دابنێ، یان تەنها بۆ ئەو پۆرتانەی فایەروۆڵ دەیانپارێزێت `allow_open_proxy: true` چالاک بکە. `lightwarp config check` ئەمە پێش دووبارە دەستپێکردنەوە پێت دەڵێت.
+* **سنووری هەر کڵاینتێک.** یەک ناونیشانی گشتی (کڵاینتی IPv6 بۆ هەر /64 ێک حیساب دەکرێت) زۆرترین `proxy.max_conns_per_ip` پەیوەندیی هەیە، بۆیە ناتوانێت بە handshake ی نیوەچڵ هەموو `proxy.max_conns` پڕ بکاتەوە.
+* **قەدەغەکردن دوای وشەی نهێنیی هەڵە.** دوای `auth.max_failures` (١٠) وشەی نهێنیی هەڵەی یەک لە دوای یەک، ئەو ناونیشانە بۆ ماوەی `auth.ban_time` (١٠ خولەک) ڕەت دەکرێتەوە؛ هەمان شت بۆ تۆکنی هەڵەی API ـیش. داواکاری بەبێ وشەی نهێنی (یەکەم داواکاریی ئاسایی HTTP) حیساب ناکرێت.
+* ناونیشانەکانی loopback، تایبەت (RFC 1918 و ULA)، link-local و CGNAT/Tailscale لە سنووری هەر ناونیشانێک و لە قەدەغەکردن بەخشراون: لە پشت publish ی پۆرتی Docker یان NAT، هەموو کڵاینتە ناوخۆییەکان یەک ناونیشانیان هەیە.
+* سەردێڕی داواکاریی HTTP زۆرترین ٦٤ کیلۆبایتە (زیاتر لەوە وەڵامی 431 وەردەگرێت) و ئەمە پێش پشکنینی وشەی نهێنی دەکرێت؛ سەردێڕی وەڵامی سێرڤەری مەبەستیش زۆرترین ٢٥٦ کیلۆبایت.
+* panic لە کاتی خزمەتکردنی کڵاینتێک یان لە کارێکی پشتەوەدا تۆمار دەکرێت و تەنها ئەو کڵاینت یان کارە کۆتایی پێدەهێنێت.
+* تۆمارە تێکچووەکانی `accounts.json` (بۆ نموونە `null` یان کلیلی ناتەواو) لە جیاتی وەستاندنی خزمەتگوزارییەکە، بە ئاگادارکردنەوە پشتگوێ دەخرێن.
+
 ## تۆڕە فلتەرکراوەکان (بۆ نموونە ئێران)
 
-1. فەرمانی `lightwarp scan --top 10 -o endpoints.txt` جێبەجێ بکە. ئەگەر هیچ endpoint ێک وەڵامی نەدایەوە، `--noise 5` و/یان `-6` زیاد بکە.
-2. ئەنجامەکان لەژێر `tunnel.endpoints` دابنێ، یان `tunnel.scan_on_start: true` چالاک بکە.
-3. بەهای `tunnel.noise.count` لە نێوان ٥ تا ١٠ تاقی بکەرەوە.
-4. ئەگەر API ی تۆمارکردن داخراوە، ئەو ئەکاونتانەی لە شوێنێکی تر دروستت کردوون بە `lightwarp import` هاوردە بکە. هەر کە یەک تونێل کار بکات، تۆمارکردنەکانی دواتر بە خۆکاری لە ڕێگەی ئەو تونێلەوە دەکرێن.
+1. فەرمانی `lightwarp doctor` جێبەجێ بکە. کاتژمێری هەڵە، وەڵامە ساختەکانی DNS (`10.10.34.x`)، تێپەڕبوون یان نەبوونی handshake ی WireGuard و QUIC، و بەردەستبوونی API ی WARP نیشان دەدات.
+2. فەرمانی `lightwarp scan --top 10 -o endpoints.txt` جێبەجێ بکە. ئەگەر هیچ endpoint ێک وەڵامی نەدایەوە، `--noise 5` و/یان `-6` زیاد بکە.
+3. ئەنجامەکان لەژێر `tunnel.endpoints` دابنێ، یان `tunnel.scan_on_start: true` چالاک بکە.
+4. بەهای `tunnel.noise.count` لە نێوان ٥ تا ١٠ تاقی بکەرەوە.
+5. ئەگەر WireGuard هێشتا داخراوە بەڵام QUIC کار دەکات، `tunnel.transport: masque` دابنێ.
+6. ئەگەر API ی تۆمارکردن داخراوە، ئەو ئەکاونتانەی لە شوێنێکی تر دروستت کردوون بە `lightwarp import` هاوردە بکە. هەر کە یەک تونێل کار بکات، تۆمارکردنەکان و تۆمارکردنی کلیلی MASQUE بە خۆکاری لە ڕێگەی ئەو تونێلەوە دەکرێن.
 
 ## API
 
@@ -184,6 +246,7 @@ memory_limit: 64MiB          # RAM cap for small VPSes/routers
 | GET  | `/api/export?format=list\|json&healthy=1&type=socks\|http` | proxy URLs |
 | POST | `/api/check` | health-check all tunnels now |
 | POST | `/api/slots/{n}/check` · `/rotate` · `/replace` | per-tunnel actions |
+| POST | `/api/reload` | re-read the config file (like SIGHUP) |
 | GET  | `/metrics` | Prometheus |
 | GET  | `/healthz` | 200 when at least one tunnel is healthy |
 
@@ -196,13 +259,14 @@ memory_limit: 64MiB          # RAM cap for small VPSes/routers
 ```
 client ──SOCKS5/HTTP──► LightWarp (one process)
                          ├─ slot 1: gVisor TCP/IP ─► wireguard-go ─► batch-1 UDP ─► WARP edge ─► Internet
-                         ├─ slot 2: …
+                         ├─ slot 2: gVisor TCP/IP ─► CONNECT-IP over HTTP/3 (QUIC, UDP 443) ─► WARP MASQUE edge
+                         ├─ slot 3: …
                          └─ rotating port → picks a healthy slot per connection
 ```
 
 </div>
 
-هەر سلۆتێک ئەکاونتێک، ئامێرێکی WireGuard لە بۆشایی بەکارهێنەردا و ستاکێکی تۆڕی gVisor ی هەیە. پرۆکسییەکان ڕاستەوخۆ لەناو ئەو ستاکەدا پەیوەندی دەکەن، بۆیە پاکەتەکان هەرگیز ناگەنە خشتەی routing ی سیستەم.
+هەر سلۆتێک ئەکاونتێک، ئامێرێکی WireGuard لە بۆشایی بەکارهێنەردا یان پەیوەندییەکی MASQUE، و ستاکێکی تۆڕی gVisor ی هەیە. پرۆکسییەکان ڕاستەوخۆ لەناو ئەو ستاکەدا پەیوەندی دەکەن، بۆیە پاکەتەکان هەرگیز ناگەنە خشتەی routing ی سیستەم.
 
 ## پشکنینی تەندروستی و کۆدی دەرچوون
 
@@ -234,7 +298,7 @@ Docker کۆدی دەرچوونی ١ بە «unhealthy» دادەنێت (٢ پار
 
 ```bash
 make test                                   # unit + end-to-end tests (no Cloudflare needed)
-go run ./tools/fakewarp -n 12 -dir /tmp/b   # local fake WARP edge + config
+go run ./tools/fakewarp -n 12 -dir /tmp/b   # local fake WARP edge + config (-masque: MASQUE edge)
 go run ./cmd/lightwarp run -c /tmp/b/config.yaml
 scripts/build-release.sh v0.1.0             # all release binaries into ./dist
 ```
@@ -245,7 +309,7 @@ scripts/build-release.sh v0.1.0             # all release binaries into ./dist
 
 MIT © 2026 Hemin Chawroka Yekshava
 
-ئەم پرۆژەیە [wireguard-go](https://git.zx2c4.com/wireguard-go) لەخۆ دەگرێت (MIT، لەگەڵ نەگۆڕە کەم‌بیرگەکان)، و netstack ی [gVisor](https://gvisor.dev) (Apache-2.0) و [uTLS](https://github.com/refraction-networking/utls) (BSD-3-Clause) بەکاردەهێنێت. کڵاینتی API ی WARP لەسەر بنەمای جێبەجێکردنی [wgcf](https://github.com/ViRb3/wgcf) (MIT) نووسراوە.
+ئەم پرۆژەیە [wireguard-go](https://git.zx2c4.com/wireguard-go) لەخۆ دەگرێت (MIT، لەگەڵ نەگۆڕە کەم‌بیرگەکان)، و netstack ی [gVisor](https://gvisor.dev) (Apache-2.0) و [uTLS](https://github.com/refraction-networking/utls) (BSD-3-Clause) بەکاردەهێنێت. بۆ MASQUE [quic-go](https://github.com/quic-go/quic-go) و [qpack](https://github.com/quic-go/qpack) (MIT) بەکاردەهێنێت. کڵاینتی API ی WARP لەسەر بنەمای جێبەجێکردنی [wgcf](https://github.com/ViRb3/wgcf) (MIT) نووسراوە، و وردەکارییەکانی پرۆتۆکۆڵی MASQUE ی کلاودفلێر پرۆژەی [usque](https://github.com/Diniboy1123/usque) (MIT) بەڵگەنامەی کردوون.
 
 LightWarp هیچ پەیوەندییەکی بە Cloudflare ەوە نییە. WARP خزمەتگوزارییەکی Cloudflare ە؛ مەرجەکانی بەکارهێنانی ڕەچاو بکە.
 

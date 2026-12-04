@@ -1,7 +1,13 @@
 package warp
 
 import (
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/x509"
 	"encoding/base64"
+	"encoding/pem"
+	"errors"
 	"fmt"
 	"net/netip"
 	"time"
@@ -33,6 +39,134 @@ type Account struct {
 	Source      string    `json:"source"` // "registered" or "imported"
 	CreatedAt   time.Time `json:"created_at"`
 	Disabled    bool      `json:"disabled,omitempty"`
+
+	// Tunnel is the tunnel type the device is enrolled for at Cloudflare:
+	// "" (WireGuard) or "masque". A device has one key at a time, so an
+	// account enrolled for MASQUE must be re-enrolled before WireGuard works.
+	Tunnel string `json:"tunnel,omitempty"`
+	// MasqueKey is our ECDSA P-256 key for MASQUE (base64 SEC 1 DER).
+	MasqueKey string `json:"masque_private_key,omitempty"`
+	// MasquePeerKey is the MASQUE endpoint's public key (PEM); the
+	// endpoint's TLS certificate is pinned to it.
+	MasquePeerKey    string `json:"masque_peer_key,omitempty"`
+	MasqueEndpoint   string `json:"masque_endpoint,omitempty"`    // IPv4 address of the MASQUE endpoint
+	MasqueEndpointV6 string `json:"masque_endpoint_v6,omitempty"` // IPv6 address
+}
+
+// Tunnel types an account can be enrolled for.
+const (
+	TunnelWireGuard = "wireguard"
+	TunnelMASQUE    = "masque"
+)
+
+// OnMASQUE reports whether the device is currently enrolled for MASQUE.
+func (a *Account) OnMASQUE() bool { return a.Tunnel == TunnelMASQUE }
+
+// MasqueReady reports whether the account can bring up a MASQUE tunnel
+// without talking to the API first.
+func (a *Account) MasqueReady() bool {
+	if !a.OnMASQUE() {
+		return false
+	}
+	_, err1 := a.MasquePrivateKey()
+	_, err2 := a.MasquePeerPublicKey()
+	return err1 == nil && err2 == nil
+}
+
+// CanEnroll reports whether the API credentials needed to switch the
+// device between WireGuard and MASQUE are present.
+func (a *Account) CanEnroll() bool { return a.ID != "" && a.Token != "" }
+
+// MasquePrivateKey decodes MasqueKey.
+func (a *Account) MasquePrivateKey() (*ecdsa.PrivateKey, error) {
+	if a.MasqueKey == "" {
+		return nil, errors.New("no MASQUE key")
+	}
+	der, err := base64.StdEncoding.DecodeString(a.MasqueKey)
+	if err != nil {
+		return nil, fmt.Errorf("MASQUE key: %w", err)
+	}
+	k, err := x509.ParseECPrivateKey(der)
+	if err != nil {
+		return nil, fmt.Errorf("MASQUE key: %w", err)
+	}
+	return k, nil
+}
+
+// MasquePeerPublicKey decodes MasquePeerKey (PEM or base64 DER).
+func (a *Account) MasquePeerPublicKey() (*ecdsa.PublicKey, error) {
+	return ParseECPublicKey(a.MasquePeerKey)
+}
+
+// ParseECPublicKey parses an ECDSA public key in PEM or base64 PKIX DER.
+func ParseECPublicKey(s string) (*ecdsa.PublicKey, error) {
+	if s == "" {
+		return nil, errors.New("no MASQUE endpoint key")
+	}
+	der := []byte(nil)
+	if b, _ := pem.Decode([]byte(s)); b != nil {
+		der = b.Bytes
+	} else if raw, err := base64.StdEncoding.DecodeString(s); err == nil {
+		der = raw
+	} else {
+		return nil, errors.New("MASQUE endpoint key is neither PEM nor base64")
+	}
+	pub, err := x509.ParsePKIXPublicKey(der)
+	if err != nil {
+		return nil, fmt.Errorf("MASQUE endpoint key: %w", err)
+	}
+	ec, ok := pub.(*ecdsa.PublicKey)
+	if !ok {
+		return nil, fmt.Errorf("MASQUE endpoint key is %T, not ECDSA", pub)
+	}
+	return ec, nil
+}
+
+// NewMasqueKey creates a P-256 key and returns it with its encodings: the
+// private key for MasqueKey and the public key (PKIX DER) for enrollment.
+func NewMasqueKey() (priv *ecdsa.PrivateKey, encoded string, pubDER []byte, err error) {
+	priv, err = ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		return nil, "", nil, err
+	}
+	der, err := x509.MarshalECPrivateKey(priv)
+	if err != nil {
+		return nil, "", nil, err
+	}
+	pubDER, err = x509.MarshalPKIXPublicKey(&priv.PublicKey)
+	if err != nil {
+		return nil, "", nil, err
+	}
+	return priv, base64.StdEncoding.EncodeToString(der), pubDER, nil
+}
+
+// Validate reports why an account cannot be used. Broken entries (for
+// example hand-edited accounts.json files) are skipped instead of crashing
+// the service.
+func (a *Account) Validate() error {
+	if a == nil {
+		return errors.New("empty entry")
+	}
+	if a.PrivateKey.IsZero() {
+		return errors.New("private_key is missing")
+	}
+	if _, err := a.Addresses(); err != nil {
+		return err
+	}
+	switch a.Tunnel {
+	case "", TunnelWireGuard:
+		// A missing peer key is filled in with Cloudflare's (normalize).
+	case TunnelMASQUE:
+		if _, err := a.MasquePrivateKey(); err != nil && !a.CanEnroll() {
+			return err
+		}
+		if _, err := a.MasquePeerPublicKey(); err != nil && !a.CanEnroll() {
+			return err
+		}
+	default:
+		return fmt.Errorf("unknown tunnel type %q", a.Tunnel)
+	}
+	return nil
 }
 
 // Reserved returns the three bytes Cloudflare expects in the reserved field of
@@ -76,6 +210,9 @@ func (a *Account) Addresses() ([]netip.Addr, error) {
 
 // Short is a compact identifier for logs.
 func (a *Account) Short() string {
+	if a == nil {
+		return "-"
+	}
 	if len(a.ID) >= 8 {
 		return a.ID[:8]
 	}
@@ -107,5 +244,11 @@ func IsPlus(accountType string, premiumData int64) bool {
 func (a *Account) normalize() {
 	if a.AccountType == "free" {
 		a.WarpPlus = false
+	}
+	if a.PeerKey.IsZero() {
+		a.PeerKey, _ = ParseKey(DefaultPeerPublicKey)
+	}
+	if a.Tunnel == TunnelWireGuard {
+		a.Tunnel = ""
 	}
 }

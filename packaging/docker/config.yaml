@@ -1,6 +1,5 @@
 # Container defaults: listen on all interfaces inside the container and keep
-# accounts in the /data volume. Publish only the ports you need, bound to
-# 127.0.0.1 on the host, or set auth below. Mount your own file over
+# accounts in the /data volume. Mount your own file over
 # /etc/lightwarp/config.yaml to change anything (see `lightwarp config`).
 data_dir: /data
 count: 4
@@ -14,3 +13,8 @@ api:
 auth:
   username: ""
   password: ""
+# Inside a container the ports are only reachable where you publish them,
+# and docker-compose.yml publishes them on 127.0.0.1. If you publish them on
+# a public address, set auth.username/auth.password and api.token and turn
+# this off.
+allow_open_proxy: true

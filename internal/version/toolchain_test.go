@@ -64,3 +64,38 @@ func TestBuiltWithPinnedToolchain(t *testing.T) {
 		t.Fatalf("built with %s, go.mod pins %s", have, pinned)
 	}
 }
+
+// Fix #8: the Docker image is built with the Go version of the go.mod
+// toolchain line. The official golang images set GOTOOLCHAIN=local and
+// ignore go.mod, so the Dockerfile must name the same version.
+func TestDockerfileGoVersion(t *testing.T) {
+	mod, err := os.ReadFile("../../go.mod")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var pinned string
+	for _, line := range strings.Split(string(mod), "\n") {
+		if v, ok := strings.CutPrefix(strings.TrimSpace(line), "toolchain go"); ok {
+			pinned = v
+		}
+	}
+	if pinned == "" {
+		t.Fatal("go.mod has no toolchain line")
+	}
+	df, err := os.ReadFile("../../Dockerfile")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var arg string
+	for _, line := range strings.Split(string(df), "\n") {
+		if v, ok := strings.CutPrefix(strings.TrimSpace(line), "ARG GO_VERSION="); ok {
+			arg = v
+		}
+	}
+	if arg != pinned {
+		t.Fatalf("Dockerfile ARG GO_VERSION=%q, go.mod toolchain go%s", arg, pinned)
+	}
+	if !strings.Contains(string(df), "golang:${GO_VERSION}-alpine") {
+		t.Fatal("the build stage does not use GO_VERSION")
+	}
+}

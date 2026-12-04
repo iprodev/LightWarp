@@ -9,13 +9,16 @@ import (
 	"net"
 	"net/http"
 	"net/http/pprof"
+	"net/netip"
 	"net/url"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/iprodev/LightWarp/internal/netutil"
 	"github.com/iprodev/LightWarp/internal/pool"
+	"github.com/iprodev/LightWarp/internal/proxy"
 )
 
 // Backend is what the API serves; *pool.Pool implements it.
@@ -38,12 +41,49 @@ type Server struct {
 	Auth       [2]string // username, password for exported URLs
 	// Pprof exposes /debug/pprof (behind the token) for memory profiling.
 	Pprof bool
+	// Reload re-reads the configuration (POST /api/reload); nil disables
+	// the endpoint.
+	Reload func() (ReloadResult, error)
+	// Bans holds failed token attempts per client address (nil = no bans).
+	Bans *proxy.Guard
 
-	srv *http.Server
+	live atomic.Pointer[liveSettings]
+	srv  *http.Server
+}
+
+// ReloadResult is the answer of POST /api/reload.
+type ReloadResult struct {
+	Changed []string `json:"changed"`
+	Restart []string `json:"restart_required,omitempty"`
+}
+
+// liveSettings can change while the server runs (config reload).
+type liveSettings struct {
+	token      string
+	publicHost string
+	auth       [2]string
+}
+
+// Update replaces the token and the values used in exported URLs.
+func (s *Server) Update(token, publicHost string, auth [2]string) {
+	s.live.Store(&liveSettings{token: token, publicHost: publicHost, auth: auth})
+}
+
+func (s *Server) settings() *liveSettings {
+	if l := s.live.Load(); l != nil {
+		return l
+	}
+	return &liveSettings{token: s.Token, publicHost: s.PublicHost, auth: s.Auth}
 }
 
 // Start listens on addr.
 func (s *Server) Start(addr string) error {
+	if s.live.Load() == nil {
+		s.Update(s.Token, s.PublicHost, s.Auth)
+	}
+	if s.Log == nil {
+		s.Log = slog.Default()
+	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", s.healthz)
 	mux.HandleFunc("GET /metrics", s.auth(s.metrics))
@@ -53,6 +93,9 @@ func (s *Server) Start(addr string) error {
 	mux.HandleFunc("POST /api/slots/{n}/check", s.auth(s.action(s.Pool.Check, true)))
 	mux.HandleFunc("POST /api/slots/{n}/rotate", s.auth(s.action(s.Pool.Rotate, true)))
 	mux.HandleFunc("POST /api/slots/{n}/replace", s.auth(s.action(s.Pool.Replace, true)))
+	if s.Reload != nil {
+		mux.HandleFunc("POST /api/reload", s.auth(s.reload))
+	}
 	if s.Pprof {
 		mux.HandleFunc("GET /debug/pprof/", s.auth(pprof.Index))
 		mux.HandleFunc("GET /debug/pprof/profile", s.auth(pprof.Profile))
@@ -62,7 +105,8 @@ func (s *Server) Start(addr string) error {
 	if err != nil {
 		return err
 	}
-	s.srv = &http.Server{Handler: mux, ReadHeaderTimeout: 10 * time.Second}
+	s.srv = &http.Server{Handler: mux, ReadHeaderTimeout: 10 * time.Second, MaxHeaderBytes: 64 << 10,
+		ErrorLog: slog.NewLogLogger(s.Log.Handler(), slog.LevelError)}
 	go func() { _ = s.srv.Serve(ln) }()
 	return nil
 }
@@ -74,20 +118,48 @@ func (s *Server) Close() {
 	}
 }
 
+func remoteAddr(r *http.Request) net.Addr {
+	ap, err := netip.ParseAddrPort(r.RemoteAddr)
+	if err != nil {
+		return nil
+	}
+	return net.TCPAddrFromAddrPort(ap)
+}
+
 func (s *Server) auth(h http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if s.Token != "" {
+		if token := s.settings().token; token != "" {
+			client := remoteAddr(r)
+			if s.Bans.IsBanned(client) {
+				http.Error(w, "too many wrong tokens, try again later", http.StatusTooManyRequests)
+				return
+			}
 			got := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
 			if got == "" {
 				got = r.URL.Query().Get("token")
 			}
-			if subtle.ConstantTimeCompare([]byte(got), []byte(s.Token)) != 1 {
+			if subtle.ConstantTimeCompare([]byte(got), []byte(token)) != 1 {
+				if got != "" {
+					if banned, until := s.Bans.LoginFailed(client); banned {
+						s.Log.Warn("API client banned after repeated wrong tokens (auth.max_failures)", "client", r.RemoteAddr, "until", until.Format(time.RFC3339))
+					}
+				}
 				http.Error(w, "unauthorized", http.StatusUnauthorized)
 				return
 			}
+			s.Bans.LoginOK(client)
 		}
 		h(w, r)
 	}
+}
+
+func (s *Server) reload(w http.ResponseWriter, _ *http.Request) {
+	res, err := s.Reload()
+	if err != nil {
+		writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
 }
 
 func writeJSON(w http.ResponseWriter, code int, v any) {
@@ -167,8 +239,8 @@ func (s *Server) exportHost(r *http.Request) string {
 	if h := r.URL.Query().Get("host"); h != "" {
 		return h
 	}
-	if s.PublicHost != "" {
-		return s.PublicHost
+	if ph := s.settings().publicHost; ph != "" {
+		return ph
 	}
 	if h, _, err := net.SplitHostPort(r.Host); err == nil && !isLocalHost(h) {
 		return h
@@ -190,8 +262,8 @@ func (s *Server) proxyURL(scheme, addr, publicHost string) string {
 		host = publicHost
 	}
 	cred := ""
-	if s.Auth[0] != "" || s.Auth[1] != "" {
-		cred = url.UserPassword(s.Auth[0], s.Auth[1]).String() + "@"
+	if a := s.settings().auth; a[0] != "" || a[1] != "" {
+		cred = url.UserPassword(a[0], a[1]).String() + "@"
 	}
 	return scheme + "://" + cred + net.JoinHostPort(host, port)
 }
@@ -257,8 +329,10 @@ func (s *Server) metrics(w http.ResponseWriter, _ *http.Request) {
 	fmt.Fprintf(b, "lightwarp_failovers_total %d\n", st.Failovers)
 	gauge("lightwarp_client_connections", "Client connections being served.")
 	fmt.Fprintf(b, "lightwarp_client_connections %d\n", st.Clients)
-	counter("lightwarp_rejected_connections_total", "Clients refused by proxy.max_conns.")
+	counter("lightwarp_rejected_connections_total", "Clients refused by proxy.max_conns or proxy.max_conns_per_ip.")
 	fmt.Fprintf(b, "lightwarp_rejected_connections_total %d\n", st.Rejected)
+	counter("lightwarp_banned_connections_total", "Connections refused because the client was banned after wrong logins.")
+	fmt.Fprintf(b, "lightwarp_banned_connections_total %d\n", st.Banned)
 
 	gauge("lightwarp_unique_exit_ips", "Distinct exit IPs among healthy tunnels.")
 	fmt.Fprintf(b, "lightwarp_unique_exit_ips %d\n", st.UniqueIPs)
@@ -266,6 +340,12 @@ func (s *Server) metrics(w http.ResponseWriter, _ *http.Request) {
 	gauge("lightwarp_tunnel_up", "1 if the tunnel is healthy.")
 	for _, ss := range st.Slots {
 		fmt.Fprintf(b, "lightwarp_tunnel_up{slot=\"%d\"} %d\n", ss.Index, boolInt(ss.Healthy))
+	}
+	gauge("lightwarp_tunnel_info", "Transport of each running tunnel (wireguard or masque).")
+	for _, ss := range st.Slots {
+		if ss.Transport != "" {
+			fmt.Fprintf(b, "lightwarp_tunnel_info{slot=\"%d\",transport=\"%s\"} 1\n", ss.Index, ss.Transport)
+		}
 	}
 	gauge("lightwarp_tunnel_duplicate_ip", "1 if an older tunnel has the same exit IP.")
 	for _, ss := range st.Slots {

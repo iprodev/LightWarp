@@ -61,7 +61,7 @@ func closedWithin(c net.Conn, max time.Duration) time.Duration {
 func TestRelayIdleTimeout(t *testing.T) {
 	const idle = 300 * time.Millisecond
 	silent := tcpServer(t, func(c net.Conn) { time.Sleep(5 * time.Second); c.Close() })
-	addr := listen(t, &SOCKS5{Pick: picker(), Log: testLog, Limits: Limits{IdleTimeout: idle}})
+	addr := listen(t, &SOCKS5{Pick: picker(), Log: testLog, Guard: NewGuard(Settings{IdleTimeout: idle})})
 
 	c := socksDial(t, addr, silent)
 	if el := closedWithin(c, 3*time.Second); el < 0 || el < idle/2 {
@@ -89,7 +89,7 @@ func TestRelayIdleKeepsActiveStream(t *testing.T) {
 			time.Sleep(100 * time.Millisecond)
 		}
 	})
-	addr := listen(t, &SOCKS5{Pick: picker(), Log: testLog, Limits: Limits{IdleTimeout: idle}})
+	addr := listen(t, &SOCKS5{Pick: picker(), Log: testLog, Guard: NewGuard(Settings{IdleTimeout: idle})})
 	c := socksDial(t, addr, ticker)
 	defer c.Close()
 	b, err := io.ReadAll(c)
@@ -101,8 +101,8 @@ func TestRelayIdleKeepsActiveStream(t *testing.T) {
 // Fix #8: the connection cap refuses extra clients immediately.
 func TestConnLimit(t *testing.T) {
 	hold := tcpServer(t, func(c net.Conn) { io.Copy(io.Discard, c); c.Close() })
-	lim := NewConnLimiter(2)
-	addr := listen(t, &SOCKS5{Pick: picker(), Log: testLog, Limits: Limits{Conns: lim}})
+	lim := NewGuard(Settings{MaxConns: 2})
+	addr := listen(t, &SOCKS5{Pick: picker(), Log: testLog, Guard: lim})
 	a := socksDial(t, addr, hold)
 	b := socksDial(t, addr, hold)
 	third, err := net.Dial("tcp", addr)
@@ -124,7 +124,7 @@ func TestConnLimit(t *testing.T) {
 
 // Fix #8: a quiet UDP association is closed after the idle timeout.
 func TestUDPAssociateIdle(t *testing.T) {
-	addr := listen(t, &SOCKS5{Pick: picker(), Log: testLog, Limits: Limits{IdleTimeout: 300 * time.Millisecond}})
+	addr := listen(t, &SOCKS5{Pick: picker(), Log: testLog, Guard: NewGuard(Settings{IdleTimeout: 300 * time.Millisecond})})
 	c, err := net.Dial("tcp", addr)
 	if err != nil {
 		t.Fatal(err)
@@ -146,7 +146,7 @@ func TestUDPAssociateIdle(t *testing.T) {
 // Fix #8: an upstream that never answers a plain HTTP request is dropped.
 func TestHTTPStuckUpstream(t *testing.T) {
 	stuck := tcpServer(t, func(c net.Conn) { time.Sleep(5 * time.Second); c.Close() })
-	addr := listen(t, &HTTP{Pick: picker(), Log: testLog, Limits: Limits{IdleTimeout: 300 * time.Millisecond}})
+	addr := listen(t, &HTTP{Pick: picker(), Log: testLog, Guard: NewGuard(Settings{IdleTimeout: 300 * time.Millisecond})})
 	pu, _ := url.Parse("http://" + addr)
 	hc := &http.Client{Transport: &http.Transport{Proxy: http.ProxyURL(pu)}, Timeout: 4 * time.Second}
 	start := time.Now()

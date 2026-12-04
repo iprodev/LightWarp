@@ -12,7 +12,6 @@ import (
 
 	"github.com/iprodev/LightWarp/internal/proxy"
 	"github.com/iprodev/LightWarp/internal/warp"
-	"github.com/iprodev/LightWarp/internal/wg"
 )
 
 // Slot states.
@@ -33,7 +32,8 @@ type Slot struct {
 
 	mu          sync.RWMutex
 	acct        *warp.Account
-	tun         *wg.Tunnel
+	tun         tunnel
+	transport   string // of the running tunnel
 	state       string
 	endpointIdx int
 	lastErr     string
@@ -55,6 +55,7 @@ type Slot struct {
 	ipChangedAt   time.Time // only checks started after this verify it
 	ipAttempts    int
 	ipGiveUpUntil time.Time
+	ipGiveUps     int // in a row; doubles the cooldown each time
 
 	active   atomic.Int64
 	total    atomic.Uint64
@@ -98,7 +99,7 @@ func (s *Slot) noteDial(err error) {
 	}
 }
 
-func (s *Slot) tunnel() *wg.Tunnel {
+func (s *Slot) tunnel() tunnel {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	return s.tun
@@ -174,6 +175,7 @@ type SlotStatus struct {
 	Checked       bool      `json:"checked"`
 	Account       string    `json:"account,omitempty"`
 	AccountType   string    `json:"account_type,omitempty"`
+	Transport     string    `json:"transport,omitempty"`
 	Endpoint      string    `json:"endpoint,omitempty"`
 	ExitIP        string    `json:"exit_ip,omitempty"`
 	Colo          string    `json:"colo,omitempty"`
@@ -200,6 +202,9 @@ func (s *Slot) status() SlotStatus {
 		ExitIP: s.exitIP, Colo: s.colo, Country: s.country,
 		LatencyMs: s.latency.Milliseconds(), LastCheck: s.lastCheck,
 		Fails: s.fails, Error: s.lastErr, ipSince: s.ipSince,
+	}
+	if s.tun != nil {
+		st.Transport = s.transport
 	}
 	if s.acct != nil {
 		st.Account = s.acct.Short()

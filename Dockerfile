@@ -1,5 +1,11 @@
 # syntax=docker/dockerfile:1
-FROM --platform=$BUILDPLATFORM golang:1.26-alpine AS build
+# The official Go images set GOTOOLCHAIN=local, so the toolchain line in
+# go.mod cannot pick the compiler here: the image tag must. GO_VERSION has to
+# equal that toolchain line (a test checks it; the release passes it in).
+ARG GO_VERSION=1.26.11
+FROM --platform=$BUILDPLATFORM golang:${GO_VERSION}-alpine AS build
+ARG GO_VERSION
+RUN go version | grep -q "go${GO_VERSION} " || { echo "expected Go ${GO_VERSION}, got: $(go version)"; exit 1; }
 RUN apk add --no-cache ca-certificates
 WORKDIR /src
 COPY go.mod go.sum ./

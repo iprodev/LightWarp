@@ -14,6 +14,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/iprodev/LightWarp/internal/safe"
 )
 
 // Dialer is one egress path (a WARP tunnel).
@@ -55,66 +57,6 @@ var bufPool = sync.Pool{New: func() any { b := make([]byte, 16<<10); return &b }
 
 type closeWriter interface{ CloseWrite() error }
 
-// Limits are shared by every front-end.
-type Limits struct {
-	// IdleTimeout closes a proxied connection after this long without
-	// traffic in either direction, including half-closed ones (0 = never).
-	IdleTimeout time.Duration
-	// Conns caps concurrent client connections over all listeners sharing
-	// it (nil = unlimited).
-	Conns *ConnLimiter
-}
-
-// ConnLimiter is a non-blocking semaphore for client connections.
-type ConnLimiter struct {
-	sem      chan struct{}
-	rejected atomic.Uint64
-	lastWarn atomic.Int64
-}
-
-// NewConnLimiter returns nil (unlimited) for n <= 0.
-func NewConnLimiter(n int) *ConnLimiter {
-	if n <= 0 {
-		return nil
-	}
-	return &ConnLimiter{sem: make(chan struct{}, n)}
-}
-
-func (l *ConnLimiter) acquire() bool {
-	if l == nil {
-		return true
-	}
-	select {
-	case l.sem <- struct{}{}:
-		return true
-	default:
-		l.rejected.Add(1)
-		return false
-	}
-}
-
-func (l *ConnLimiter) release() {
-	if l != nil {
-		<-l.sem
-	}
-}
-
-// Active is the number of client connections being served.
-func (l *ConnLimiter) Active() int {
-	if l == nil {
-		return 0
-	}
-	return len(l.sem)
-}
-
-// Rejected counts connections refused because the limit was reached.
-func (l *ConnLimiter) Rejected() uint64 {
-	if l == nil {
-		return 0
-	}
-	return l.rejected.Load()
-}
-
 func isTimeout(err error) bool {
 	var ne net.Error
 	return errors.As(err, &ne) && ne.Timeout()
@@ -131,6 +73,7 @@ func relay(a, b net.Conn, idle time.Duration) {
 	wg.Add(2)
 	cp := func(dst, src net.Conn) {
 		defer wg.Done()
+		defer safe.Recover(nil, "relay")
 		bp := bufPool.Get().(*[]byte)
 		defer bufPool.Put(bp)
 		buf := *bp
@@ -179,8 +122,10 @@ func relay(a, b net.Conn, idle time.Duration) {
 	_ = b.Close()
 }
 
-// serve runs an accept loop until the listener is closed.
-func serve(ln net.Listener, log *slog.Logger, lim *ConnLimiter, handle func(net.Conn)) error {
+// serve runs an accept loop until the listener is closed. Every client is
+// admitted by the Guard and served in its own goroutine; a panic there drops
+// that client only.
+func serve(ln net.Listener, log *slog.Logger, g *Guard, handle func(net.Conn, *Settings)) error {
 	var delay time.Duration
 	for {
 		c, err := ln.Accept()
@@ -199,11 +144,18 @@ func serve(ln net.Listener, log *slog.Logger, lim *ConnLimiter, handle func(net.
 			continue
 		}
 		delay = 0
-		if !lim.acquire() {
+		t, why := g.admit(c.RemoteAddr())
+		if why != admitted {
 			_ = c.Close()
-			if now := time.Now().UnixNano(); now-lim.lastWarn.Load() > int64(10*time.Second) {
-				lim.lastWarn.Store(now)
-				log.Warn("connection limit reached, refusing new clients (proxy.max_conns)", "rejected_total", lim.Rejected())
+			if why != refusedBanned {
+				if now := time.Now().UnixNano(); now-g.lastWarn.Load() > int64(10*time.Second) {
+					g.lastWarn.Store(now)
+					if why == refusedTotal {
+						log.Warn("connection limit reached, refusing new clients (proxy.max_conns)", "rejected_total", g.Rejected())
+					} else {
+						log.Warn("too many connections from one client, refusing (proxy.max_conns_per_ip)", "client", t.key, "rejected_total", g.Rejected())
+					}
+				}
 			}
 			continue
 		}
@@ -211,9 +163,12 @@ func serve(ln net.Listener, log *slog.Logger, lim *ConnLimiter, handle func(net.
 			_ = tc.SetKeepAlivePeriod(30 * time.Second)
 			_ = tc.SetKeepAlive(true)
 		}
+		set := g.settings()
 		go func() {
-			defer lim.release()
-			handle(c)
+			defer g.release(t)
+			defer c.Close()
+			defer safe.Recover(log, "proxy client "+c.RemoteAddr().String())
+			handle(c, set)
 		}()
 	}
 }

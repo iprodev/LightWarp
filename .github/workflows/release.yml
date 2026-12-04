@@ -161,10 +161,14 @@ jobs:
             tags="${tags},${img}:${v%.*},${img}:latest"
           fi
           echo "tags=$tags" >> "$GITHUB_OUTPUT"
+          # The Go image must be exactly the toolchain pinned in go.mod.
+          echo "go=$(sed -n 's/^toolchain go//p' go.mod)" >> "$GITHUB_OUTPUT"
       - uses: docker/build-push-action@v6
         with:
           context: .
           platforms: linux/amd64,linux/arm64,linux/arm/v7
           push: true
-          build-args: VERSION=${{ needs.version.outputs.tag }}
+          build-args: |
+            VERSION=${{ needs.version.outputs.tag }}
+            GO_VERSION=${{ steps.tags.outputs.go }}
           tags: ${{ steps.tags.outputs.tags }}

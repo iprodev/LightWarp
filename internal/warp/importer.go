@@ -19,7 +19,9 @@ import (
 //   - WireGuard .conf (wgcf-profile.conf, warp-plus/Hiddify exports, ...);
 //     a non-standard "Reserved = 1,2,3" line is honoured
 //   - wgcf-account.toml (needs client, the config is fetched from the API)
-//   - LightWarp accounts.json
+//   - LightWarp accounts.json; broken entries are skipped and reported in
+//     the returned error, which is then a *SkippedError
+//   - a MASQUE client config.json (private_key, endpoint_pub_key, ...)
 func ImportFile(ctx context.Context, path string, client *Client) ([]*Account, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -27,15 +29,37 @@ func ImportFile(ctx context.Context, path string, client *Client) ([]*Account, e
 	}
 	trimmed := bytes.TrimSpace(data)
 	switch {
+	case bytes.HasPrefix(trimmed, []byte("{")) && bytes.Contains(trimmed, []byte(`"endpoint_pub_key"`)):
+		a, err := parseMasqueConfig(trimmed)
+		if err != nil {
+			return nil, err
+		}
+		return []*Account{a}, nil
 	case bytes.HasPrefix(trimmed, []byte("{")):
 		var f storeFile
 		if err := json.Unmarshal(trimmed, &f); err != nil {
 			return nil, err
 		}
-		if len(f.Accounts) == 0 {
+		var good []*Account
+		skipped := &SkippedError{}
+		for i, a := range f.Accounts {
+			if err := a.Validate(); err != nil {
+				skipped.Entries = append(skipped.Entries, fmt.Sprintf("entry %d: %v", i+1, err))
+				continue
+			}
+			a.normalize()
+			good = append(good, a)
+		}
+		if len(good) == 0 {
+			if len(skipped.Entries) > 0 {
+				return nil, fmt.Errorf("no usable accounts in JSON file (%s)", strings.Join(skipped.Entries, "; "))
+			}
 			return nil, errors.New("no accounts in JSON file")
 		}
-		return f.Accounts, nil
+		if len(skipped.Entries) > 0 {
+			return good, skipped
+		}
+		return good, nil
 	case bytes.Contains(data, []byte("[Interface]")) || bytes.Contains(data, []byte("[interface]")):
 		a, err := ParseWireGuardConf(data)
 		if err != nil {
@@ -56,6 +80,56 @@ func ImportFile(ctx context.Context, path string, client *Client) ([]*Account, e
 		return []*Account{a}, nil
 	}
 	return nil, errors.New("unrecognised file format (expected WireGuard .conf, wgcf-account.toml or accounts.json)")
+}
+
+// SkippedError reports entries of an import that were left out; the other
+// accounts were imported.
+type SkippedError struct{ Entries []string }
+
+func (e *SkippedError) Error() string {
+	return fmt.Sprintf("skipped %d broken entr%s: %s", len(e.Entries), map[bool]string{true: "y", false: "ies"}[len(e.Entries) == 1], strings.Join(e.Entries, "; "))
+}
+
+// parseMasqueConfig reads the config.json of a MASQUE client: an enrolled
+// device with its ECDSA key. A fresh WireGuard key is generated as the
+// account's identity; WireGuard only works after re-enrolling it, which
+// LightWarp does when the access token is present.
+func parseMasqueConfig(data []byte) (*Account, error) {
+	var c struct {
+		PrivateKey     string `json:"private_key"`
+		EndpointV4     string `json:"endpoint_v4"`
+		EndpointV6     string `json:"endpoint_v6"`
+		EndpointPubKey string `json:"endpoint_pub_key"`
+		License        string `json:"license"`
+		ID             string `json:"id"`
+		AccessToken    string `json:"access_token"`
+		IPv4           string `json:"ipv4"`
+		IPv6           string `json:"ipv6"`
+	}
+	if err := json.Unmarshal(data, &c); err != nil {
+		return nil, err
+	}
+	wgKey, err := NewPrivateKey()
+	if err != nil {
+		return nil, err
+	}
+	a := &Account{
+		ID: c.ID, Token: c.AccessToken, PrivateKey: wgKey, License: c.License,
+		AddressV4: c.IPv4, AddressV6: c.IPv6, Source: "imported", CreatedAt: time.Now().UTC(),
+		Tunnel: TunnelMASQUE, MasqueKey: c.PrivateKey, MasquePeerKey: c.EndpointPubKey,
+		MasqueEndpoint: hostOnly(c.EndpointV4), MasqueEndpointV6: hostOnly(c.EndpointV6),
+	}
+	a.PeerKey, _ = ParseKey(DefaultPeerPublicKey)
+	if _, err := a.MasquePrivateKey(); err != nil {
+		return nil, err
+	}
+	if err := a.Validate(); err != nil {
+		return nil, err
+	}
+	if !a.MasqueReady() {
+		return nil, errors.New("MASQUE config is missing private_key or endpoint_pub_key")
+	}
+	return a, nil
 }
 
 // ParseWireGuardConf parses a WireGuard INI configuration.

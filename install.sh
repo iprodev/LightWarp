@@ -4,6 +4,7 @@
 #
 #   curl -fsSL https://raw.githubusercontent.com/iprodev/LightWarp/main/install.sh | sudo bash
 #   sudo bash install.sh --count 12 --listen 0.0.0.0 --user me --pass secret
+#   sudo bash install.sh --count 12 --listen 0.0.0.0   (a password is generated)
 #   sudo bash install.sh --uninstall [--purge]
 set -euo pipefail
 
@@ -18,6 +19,8 @@ LISTEN="127.0.0.1"
 SOCKS_BASE=40001
 AUTH_USER=""
 AUTH_PASS=""
+OPEN=0
+GENERATED=0
 VERSION="latest"
 LOCAL_BIN=""
 UNINSTALL=0
@@ -34,7 +37,10 @@ Usage: install.sh [options]
   --count N          number of WARP tunnels (default ${COUNT})
   --listen IP        proxy listen address (default ${LISTEN}; 0.0.0.0 exposes them)
   --port N           first per-tunnel SOCKS5 port (default ${SOCKS_BASE}); pool SOCKS5 = N-1
-  --user U --pass P  require proxy authentication
+  --user U --pass P  require proxy authentication (with a non-local --listen and no
+                     --user/--pass, a random password is generated and printed)
+  --open             no password even on a non-local --listen (allow_open_proxy;
+                     only behind a firewall that protects the ports)
   --version vX.Y.Z   install a specific release (default: latest)
   --binary PATH      install a local binary instead of downloading
   --uninstall        remove the service and binary (keeps ${DATA_DIR})
@@ -50,6 +56,7 @@ while [ $# -gt 0 ]; do
     --port|--start-port) SOCKS_BASE="$2"; shift 2 ;;
     --user) AUTH_USER="$2"; shift 2 ;;
     --pass) AUTH_PASS="$2"; shift 2 ;;
+    --open) OPEN=1; shift ;;
     --version) VERSION="$2"; shift 2 ;;
     --binary) LOCAL_BIN="$2"; shift 2 ;;
     --uninstall) UNINSTALL=1; shift ;;
@@ -82,6 +89,16 @@ fi
 
 [[ "$COUNT" =~ ^[0-9]+$ ]] && [ "$COUNT" -ge 1 ] || die "--count must be a positive number"
 [[ "$SOCKS_BASE" =~ ^[0-9]+$ ]] && [ "$SOCKS_BASE" -gt 1 ] || die "--port must be a number"
+for v in "$AUTH_USER" "$AUTH_PASS"; do
+  [[ "$v" =~ ^[A-Za-z0-9._~!@%^*+=:,-]*$ ]] || die "--user/--pass may only use letters, digits and ._~!@%^*+=:,-"
+done
+is_local() { case "$1" in 127.*|::1|localhost) return 0 ;; *) return 1 ;; esac; }
+if ! is_local "$LISTEN" && [ -z "$AUTH_USER$AUTH_PASS" ] && [ "$OPEN" -eq 0 ]; then
+  AUTH_USER="lightwarp"
+  AUTH_PASS="$(LC_ALL=C tr -dc 'A-Za-z0-9' </dev/urandom | head -c 20 || true)"
+  [ ${#AUTH_PASS} -eq 20 ] || die "could not generate a password; pass --user and --pass"
+  GENERATED=1
+fi
 
 detect_asset() {
   local os arch
@@ -129,6 +146,16 @@ else
     warn "could not verify the checksum"
   fi
 fi
+chmod 0755 "$TMP/lightwarp"
+if [ -f "$CONF_DIR/config.yaml" ]; then
+  # Check the existing config with the new binary before replacing the old
+  # one: since v0.3.0 an exposed proxy without a password does not start.
+  if ! check_out="$("$TMP/lightwarp" config check -c "$CONF_DIR/config.yaml" 2>&1)"; then
+    echo "$check_out" >&2
+    die "the new version would not start with ${CONF_DIR}/config.yaml (nothing was changed).
+Set auth.username/auth.password there, or allow_open_proxy: true if a firewall protects the ports, then run the installer again."
+  fi
+fi
 install -m 0755 "$TMP/lightwarp" "$BIN"
 info "installed $("$BIN" version) to ${BIN}"
 
@@ -153,11 +180,12 @@ else
     -e "s#^  http: 127.0.0.1:41000 #  http: ${POOL_HTTP} #" \
     -e "s#^  username: \"\"#  username: \"${AUTH_USER}\"#" \
     -e "s#^  password: \"\"#  password: \"${AUTH_PASS}\"#" \
+    -e "s#^allow_open_proxy: false#allow_open_proxy: $([ "$OPEN" -eq 1 ] && echo true || echo false)#" \
     > "$CONF_DIR/config.yaml"
   chown root:lightwarp "$CONF_DIR/config.yaml"; chmod 0640 "$CONF_DIR/config.yaml"
   info "wrote ${CONF_DIR}/config.yaml (${COUNT} tunnels, SOCKS5 ${LISTEN}:${SOCKS_BASE}+, pool ${POOL_SOCKS})"
-  if [ "$LISTEN" != 127.0.0.1 ] && [ -z "$AUTH_USER$AUTH_PASS" ]; then
-    warn "proxies listen on ${LISTEN} without a password; add --user/--pass or firewall the ports"
+  if [ "$OPEN" -eq 1 ] && ! is_local "$LISTEN"; then
+    warn "proxies listen on ${LISTEN} without a password (--open); make sure a firewall protects the ports"
   fi
 fi
 
@@ -179,6 +207,7 @@ User=lightwarp
 Group=lightwarp
 Environment=LIGHTWARP_CONFIG=${CONF_DIR}/config.yaml
 ExecStart=${BIN} run
+ExecReload=/bin/kill -HUP \$MAINPID
 Restart=on-failure
 RestartSec=5
 LimitNOFILE=65535
@@ -211,6 +240,15 @@ else
   die "service failed to start; see: journalctl -u lightwarp -n 50"
 fi
 
+if [ "$GENERATED" -eq 1 ]; then
+  cat <<EOF
+
+  The proxies listen on ${LISTEN}, so a password was generated:
+    username: ${AUTH_USER}
+    password: ${AUTH_PASS}
+  (stored in ${CONF_DIR}/config.yaml; "lightwarp export" prints ready-to-use URLs)
+EOF
+fi
 cat <<EOF
 
   Accounts are registered in the background (Cloudflare allows a few per burst,
@@ -218,8 +256,9 @@ cat <<EOF
 
     lightwarp status            tunnels, exit IPs, RAM
     lightwarp test              health-check all tunnels now
+    lightwarp doctor            find out what blocks WARP on this network
     lightwarp export            proxy URLs
     journalctl -u lightwarp -f  logs
-    sudo nano ${CONF_DIR}/config.yaml && sudo systemctl restart lightwarp
+    sudo nano ${CONF_DIR}/config.yaml && sudo systemctl reload lightwarp
 
 EOF

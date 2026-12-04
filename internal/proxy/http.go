@@ -9,21 +9,62 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"runtime/debug"
 	"strings"
 	"time"
 )
 
 // HTTP is an HTTP/1.1 forward proxy (CONNECT tunnelling and plain requests).
 type HTTP struct {
-	Pick   Picker
-	Auth   Auth
-	Log    *slog.Logger
-	Limits Limits
+	Pick Picker
+	Log  *slog.Logger
+	// Guard holds the credentials, limits and timeouts shared by all
+	// front-ends (nil = no authentication, no limits).
+	Guard *Guard
 }
 
 // Serve accepts connections until ln is closed.
 func (h *HTTP) Serve(ln net.Listener) error {
-	return serve(ln, h.Log, h.Limits.Conns, h.handle)
+	return serve(ln, h.Log, h.Guard, h.handle)
+}
+
+const (
+	// MaxHeaderBytes bounds the request line plus headers of one client
+	// request. Without a bound a client could make the proxy buffer an
+	// endless header line before it even checks the password.
+	MaxHeaderBytes = 64 << 10
+	// maxResponseHeaderBytes bounds what an upstream server may send as
+	// response headers.
+	maxResponseHeaderBytes = 256 << 10
+)
+
+var errHeaderTooLarge = errors.New("header too large")
+
+// capReader lets at most remain bytes through, then fails, until the limit
+// is lifted (remain < 0). It bounds header reads; bodies stream unlimited.
+type capReader struct {
+	r      io.Reader
+	remain int64
+}
+
+func (c *capReader) Read(p []byte) (int, error) {
+	if c.remain == 0 {
+		return 0, errHeaderTooLarge
+	}
+	if c.remain > 0 && int64(len(p)) > c.remain {
+		p = p[:c.remain]
+	}
+	n, err := c.r.Read(p)
+	if c.remain > 0 {
+		c.remain -= int64(n)
+	}
+	return n, err
+}
+
+func (c *capReader) limit(n int64) { c.remain = n }
+func (c *capReader) unlimit()      { c.remain = -1 }
+func (c *capReader) exhausted() bool {
+	return c.remain == 0
 }
 
 var hopHeaders = []string{
@@ -31,21 +72,44 @@ var hopHeaders = []string{
 	"Proxy-Authorization", "Te", "Trailer", "Transfer-Encoding", "Upgrade",
 }
 
-func (h *HTTP) authorized(r *http.Request) bool {
-	if !h.Auth.Enabled() {
-		return true
+// authorized checks Proxy-Authorization. sent tells a wrong password apart
+// from the usual first request without credentials (answered with 407).
+func authorized(auth Auth, r *http.Request) (ok, sent bool) {
+	if !auth.Enabled() {
+		return true, false
 	}
 	v := r.Header.Get("Proxy-Authorization")
-	scheme, cred, ok := strings.Cut(v, " ")
-	if !ok || !strings.EqualFold(scheme, "Basic") {
-		return false
+	if v == "" {
+		return false, false
+	}
+	scheme, cred, found := strings.Cut(v, " ")
+	if !found || !strings.EqualFold(scheme, "Basic") {
+		return false, true
 	}
 	raw, err := base64.StdEncoding.DecodeString(strings.TrimSpace(cred))
 	if err != nil {
-		return false
+		return false, true
 	}
 	user, pass, _ := strings.Cut(string(raw), ":")
-	return h.Auth.Check(user, pass)
+	return auth.Check(user, pass), true
+}
+
+// checkAuth answers 407 to unauthorized requests and records wrong logins.
+func (h *HTTP) checkAuth(c net.Conn, set *Settings, req *http.Request) bool {
+	ok, sent := authorized(set.Auth, req)
+	if ok {
+		if sent {
+			h.Guard.LoginOK(c.RemoteAddr())
+		}
+		return true
+	}
+	if sent {
+		if banned, until := h.Guard.LoginFailed(c.RemoteAddr()); banned {
+			h.Log.Warn("client banned after repeated wrong proxy logins (auth.max_failures)", "client", clientKey(c.RemoteAddr()), "until", until.Format(time.RFC3339))
+		}
+	}
+	simpleResponse(c, http.StatusProxyAuthRequired, "Proxy-Authenticate: Basic realm=\"LightWarp\"\r\n")
+	return false
 }
 
 func simpleResponse(c net.Conn, code int, extra string) {
@@ -68,16 +132,31 @@ func itoa(n int) string {
 	return string(b[i:])
 }
 
-func (h *HTTP) handle(c net.Conn) {
-	defer c.Close()
-	br := bufio.NewReaderSize(c, 4096)
-	_ = c.SetReadDeadline(time.Now().Add(60 * time.Second))
+// readHTTPRequest reads one request with the header size bounded. On a header
+// that is too large it answers 431 and returns an error.
+func readHTTPRequest(c net.Conn, cr *capReader, br *bufio.Reader) (*http.Request, error) {
+	cr.limit(MaxHeaderBytes)
 	req, err := http.ReadRequest(br)
+	if err != nil {
+		if cr.exhausted() {
+			simpleResponse(c, http.StatusRequestHeaderFieldsTooLarge, "")
+			return nil, errHeaderTooLarge
+		}
+		return nil, err
+	}
+	cr.unlimit() // the body streams without a limit
+	return req, nil
+}
+
+func (h *HTTP) handle(c net.Conn, set *Settings) {
+	cr := &capReader{r: c}
+	br := bufio.NewReaderSize(cr, 4096)
+	_ = c.SetReadDeadline(time.Now().Add(60 * time.Second))
+	req, err := readHTTPRequest(c, cr, br)
 	if err != nil {
 		return
 	}
-	if !h.authorized(req) {
-		simpleResponse(c, http.StatusProxyAuthRequired, "Proxy-Authenticate: Basic realm=\"LightWarp\"\r\n")
+	if !h.checkAuth(c, set, req) {
 		return
 	}
 	d, done, err := h.Pick(c.RemoteAddr())
@@ -88,13 +167,13 @@ func (h *HTTP) handle(c net.Conn) {
 	defer done()
 
 	if req.Method == http.MethodConnect {
-		h.connect(c, br, req, d)
+		h.connect(c, br, req, d, set)
 		return
 	}
-	h.forward(c, br, req, d)
+	h.forward(c, cr, br, req, d, set)
 }
 
-func (h *HTTP) connect(c net.Conn, br *bufio.Reader, req *http.Request, d Dialer) {
+func (h *HTTP) connect(c net.Conn, br *bufio.Reader, req *http.Request, d Dialer, set *Settings) {
 	ctx, cancel := context.WithTimeout(context.Background(), dialTimeout)
 	up, err := d.DialContext(ctx, "tcp", req.Host)
 	cancel()
@@ -112,13 +191,14 @@ func (h *HTTP) connect(c net.Conn, br *bufio.Reader, req *http.Request, d Dialer
 	if br.Buffered() > 0 {
 		client = &bufferedConn{Conn: c, r: br}
 	}
-	relay(client, up, h.Limits.IdleTimeout)
+	relay(client, up, set.IdleTimeout)
 }
 
-func (h *HTTP) forward(c net.Conn, br *bufio.Reader, req *http.Request, d Dialer) {
+func (h *HTTP) forward(c net.Conn, cr *capReader, br *bufio.Reader, req *http.Request, d Dialer, set *Settings) {
 	var (
 		up     net.Conn
 		upHost string
+		upcr   *capReader
 		upr    *bufio.Reader
 	)
 	defer func() {
@@ -148,10 +228,11 @@ func (h *HTTP) forward(c net.Conn, br *bufio.Reader, req *http.Request, d Dialer
 				simpleResponse(c, http.StatusBadGateway, "")
 				return
 			}
-			if idle := h.Limits.IdleTimeout; idle > 0 {
+			if idle := set.IdleTimeout; idle > 0 {
 				up = &idleConn{Conn: up, idle: idle} // a stuck upstream must not pin us
 			}
-			upHost, upr = host, bufio.NewReaderSize(up, 4096)
+			upcr = &capReader{r: up, remain: -1}
+			upHost, upr = host, bufio.NewReaderSize(upcr, 4096)
 		}
 		keepAlive := !req.Close && req.ProtoAtLeast(1, 1)
 		client11 := req.ProtoAtLeast(1, 1)
@@ -166,12 +247,22 @@ func (h *HTTP) forward(c net.Conn, br *bufio.Reader, req *http.Request, d Dialer
 		// body after the upstream's interim "100 Continue", so writing first
 		// and reading afterwards would deadlock.
 		wdone := make(chan error, 1)
-		go func(r *http.Request, w net.Conn) { wdone <- r.Write(w) }(req, up)
+		go func(r *http.Request, w net.Conn) {
+			defer func() {
+				if p := recover(); p != nil {
+					h.Log.Error("recovered from a panic; please report this as a bug", "in", "http request writer", "panic", p, "stack", string(debug.Stack()))
+					wdone <- errors.New("request writer panicked")
+				}
+			}()
+			wdone <- r.Write(w)
+		}(req, up)
 
 		var resp *http.Response
 		var err error
 		for {
+			upcr.limit(maxResponseHeaderBytes)
 			resp, err = http.ReadResponse(upr, req)
+			upcr.unlimit()
 			if err != nil || resp.StatusCode >= 200 || resp.StatusCode == http.StatusSwitchingProtocols {
 				break
 			}
@@ -215,16 +306,15 @@ func (h *HTTP) forward(c net.Conn, br *bufio.Reader, req *http.Request, d Dialer
 			return
 		}
 		_ = c.SetReadDeadline(time.Now().Add(120 * time.Second))
-		req, err = http.ReadRequest(br)
+		req, err = readHTTPRequest(c, cr, br)
 		if err != nil {
 			return
 		}
-		if !h.authorized(req) {
-			simpleResponse(c, http.StatusProxyAuthRequired, "Proxy-Authenticate: Basic realm=\"LightWarp\"\r\n")
+		if !h.checkAuth(c, set, req) {
 			return
 		}
 		if req.Method == http.MethodConnect {
-			h.connect(c, br, req, d)
+			h.connect(c, br, req, d, set)
 			return
 		}
 	}

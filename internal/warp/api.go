@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -24,6 +25,9 @@ const (
 	userAgent         = "1.1.1.1/6.38.9-5641 (Android 16.0.0)"
 	clientVersion     = "a-6.38.9-5641"
 )
+
+// BaseURL is where NewClient sends API requests (tests point it elsewhere).
+var BaseURL = DefaultAPIURL
 
 // ErrRateLimited is returned when Cloudflare answers 429. Cloudflare allows
 // roughly half a dozen registrations per burst from one IP.
@@ -60,7 +64,7 @@ func NewClient(dial DialFunc) *Client {
 	if dial == nil {
 		dial = netutil.DialDirect
 	}
-	c := &Client{BaseURL: DefaultAPIURL, Version: DefaultAPIVersion, Model: "PC"}
+	c := &Client{BaseURL: BaseURL, Version: DefaultAPIVersion, Model: "PC"}
 	sessions := utls.NewLRUClientSessionCache(8)
 	tr := &http.Transport{
 		DialContext: dial,
@@ -209,24 +213,32 @@ func (d *apiDevice) fill(a *Account) error {
 	}
 	if len(cfg.Peers) > 0 {
 		p := cfg.Peers[0]
-		if p.PublicKey != "" {
-			k, err := ParseKey(p.PublicKey)
-			if err != nil {
-				return fmt.Errorf("bad peer key from API: %w", err)
+		host4, host6 := hostOnly(p.Endpoint.V4), hostOnly(p.Endpoint.V6)
+		if strings.Contains(p.PublicKey, "BEGIN") {
+			// The device is enrolled for MASQUE: the peer key is the
+			// endpoint's ECDSA key (PEM) and the addresses are the MASQUE
+			// edge's. The WireGuard fields keep their last values.
+			if _, err := ParseECPublicKey(p.PublicKey); err != nil {
+				return fmt.Errorf("bad MASQUE endpoint key from API: %w", err)
 			}
-			a.PeerKey = k
-		}
-		if host := p.Endpoint.V4; host != "" {
-			if h, _, err := net.SplitHostPort(host); err == nil {
-				host = h
+			a.MasquePeerKey = p.PublicKey
+			a.MasqueEndpoint, a.MasqueEndpointV6 = host4, host6
+			a.Tunnel = TunnelMASQUE
+		} else {
+			if p.PublicKey != "" {
+				k, err := ParseKey(p.PublicKey)
+				if err != nil {
+					return fmt.Errorf("bad peer key from API: %w", err)
+				}
+				a.PeerKey = k
 			}
-			a.Endpoint = net.JoinHostPort(host, "2408")
-		}
-		if host := p.Endpoint.V6; host != "" {
-			if h, _, err := net.SplitHostPort(host); err == nil {
-				host = h
+			if host4 != "" {
+				a.Endpoint = net.JoinHostPort(host4, "2408")
 			}
-			a.EndpointV6 = net.JoinHostPort(strings.Trim(host, "[]"), "2408")
+			if host6 != "" {
+				a.EndpointV6 = net.JoinHostPort(host6, "2408")
+			}
+			a.Tunnel = ""
 		}
 	}
 	if a.PeerKey.IsZero() {
@@ -236,6 +248,18 @@ func (d *apiDevice) fill(a *Account) error {
 		return errors.New("API response has no tunnel address")
 	}
 	return nil
+}
+
+// hostOnly strips the port (Cloudflare sends "162.159.192.7:0" and
+// "[2606:4700:d0::a29f:c007]:0") and IPv6 brackets.
+func hostOnly(s string) string {
+	if s == "" {
+		return ""
+	}
+	if h, _, err := net.SplitHostPort(s); err == nil {
+		s = h
+	}
+	return strings.Trim(s, "[]")
 }
 
 // --- calls --------------------------------------------------------------
@@ -345,6 +369,72 @@ func (c *Client) ApplyLicense(ctx context.Context, a *Account, license string) e
 		return err
 	}
 	return c.Refresh(ctx, a)
+}
+
+// Ping makes a read-only request (GET /client_config, no account needed)
+// and returns how long it took: it tells whether the API is reachable.
+func (c *Client) Ping(ctx context.Context) (time.Duration, error) {
+	start := time.Now()
+	var out map[string]any
+	err := c.do(ctx, http.MethodGet, "/client_config", "", nil, &out)
+	return time.Since(start), err
+}
+
+// EnrollMASQUE gives the device a new ECDSA key for the MASQUE transport.
+// Cloudflare keeps one key per device, so the WireGuard key stops working
+// until EnrollWireGuard is called.
+func (c *Client) EnrollMASQUE(ctx context.Context, a *Account) error {
+	if !a.CanEnroll() {
+		return errors.New("account has no API credentials (imported from a WireGuard file?); MASQUE needs a registered account")
+	}
+	_, encoded, pub, err := NewMasqueKey()
+	if err != nil {
+		return err
+	}
+	body := map[string]string{
+		"key":         base64.StdEncoding.EncodeToString(pub),
+		"key_type":    "secp256r1",
+		"tunnel_type": "masque",
+	}
+	var dev apiDevice
+	if err := c.do(ctx, http.MethodPatch, "/reg/"+a.ID, a.Token, body, &dev); err != nil {
+		return err
+	}
+	upd := *a
+	if err := dev.fill(&upd); err != nil {
+		return err
+	}
+	if !upd.OnMASQUE() {
+		return errors.New("API did not switch the device to MASQUE")
+	}
+	upd.MasqueKey = encoded
+	*a = upd
+	return nil
+}
+
+// EnrollWireGuard switches the device back to its WireGuard key.
+func (c *Client) EnrollWireGuard(ctx context.Context, a *Account) error {
+	if !a.CanEnroll() {
+		return errors.New("account has no API credentials; it can only be used with MASQUE")
+	}
+	body := map[string]string{
+		"key":         a.PrivateKey.Public().String(),
+		"key_type":    "curve25519",
+		"tunnel_type": "wireguard",
+	}
+	var dev apiDevice
+	if err := c.do(ctx, http.MethodPatch, "/reg/"+a.ID, a.Token, body, &dev); err != nil {
+		return err
+	}
+	upd := *a
+	if err := dev.fill(&upd); err != nil {
+		return err
+	}
+	if upd.OnMASQUE() {
+		return errors.New("API did not switch the device to WireGuard")
+	}
+	*a = upd
+	return nil
 }
 
 // Delete removes the device registration from Cloudflare.

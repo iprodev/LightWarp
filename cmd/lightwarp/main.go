@@ -6,7 +6,6 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"log/slog"
 	"os"
 	"strings"
 
@@ -22,7 +21,8 @@ Usage:
 Commands:
   run                      start the proxy pool (default when no command is given)
   register [-n N]          register new WARP accounts
-  import FILE...           import WireGuard .conf, wgcf-account.toml or accounts.json
+  import FILE...           import WireGuard .conf, wgcf-account.toml, a MASQUE
+                           config.json or accounts.json
   accounts                 list stored accounts
   license REF KEY          apply a WARP+ license key to an account (REF = number or id)
   remove REF [--delete]    remove an account (optionally unregister it at Cloudflare)
@@ -34,7 +34,11 @@ Commands:
                            health-check every tunnel now; same exit codes
   export [list|json]       print proxy URLs
   rotate N | replace N     switch endpoint / account of tunnel N
+  reload                   re-read the config file without a restart (same as SIGHUP)
+  doctor                   check this network for WARP: clock, DNS, UDP/WireGuard,
+                           QUIC/MASQUE, the WARP API and the running service
   config                   print a commented sample configuration
+  config check             validate the config file (also the open-proxy rule)
   version                  print the version
 
 Global flags (accepted by every command):
@@ -74,8 +78,12 @@ func main() {
 		err = cmdExport(args)
 	case "rotate", "replace":
 		err = cmdSlotAction(cmd, args)
+	case "reload":
+		err = cmdReload(args)
+	case "doctor":
+		err = cmdDoctor(args)
 	case "config":
-		fmt.Print(config.Sample)
+		err = cmdConfig(args)
 	case "version", "-v", "--version":
 		fmt.Println("lightwarp", version.Version)
 	case "help", "-h", "--help":
@@ -147,17 +155,32 @@ func loadConfig(path string) (*config.Config, error) {
 	return config.Load(findConfig(path))
 }
 
-func newLogger(level string) *slog.Logger {
-	var l slog.Level
-	switch strings.ToLower(level) {
-	case "debug":
-		l = slog.LevelDebug
-	case "warn", "warning":
-		l = slog.LevelWarn
-	case "error":
-		l = slog.LevelError
-	default:
-		l = slog.LevelInfo
+// cmdConfig prints the sample configuration or, with "check", validates a
+// config file the way `run` would.
+func cmdConfig(args []string) error {
+	if len(args) == 0 || args[0] != "check" {
+		if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
+			return fmt.Errorf("unknown config subcommand %q (use: lightwarp config [check])", args[0])
+		}
+		fmt.Print(config.Sample)
+		return nil
 	}
-	return slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: l}))
+	fs, cfgPath := flagSet("config check")
+	parse(fs, args[1:])
+	path := findConfig(*cfgPath)
+	if path == "" {
+		return errors.New("no config file found (use -c FILE)")
+	}
+	cfg, err := config.Load(path)
+	if err != nil {
+		return err
+	}
+	if err := cfg.CheckExposure(); err != nil {
+		return err
+	}
+	fmt.Printf("%s: OK (%d tunnels, transport %s)\n", path, cfg.Count, cfg.Tunnel.Transport)
+	if open := cfg.OpenListeners(); len(open) > 0 {
+		fmt.Printf("note: allow_open_proxy is set; open without a password: %s\n", strings.Join(open, ", "))
+	}
+	return nil
 }

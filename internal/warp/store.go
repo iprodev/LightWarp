@@ -85,10 +85,18 @@ func (s *Store) loadLocked() error {
 	if err := json.Unmarshal(b, &f); err != nil {
 		return fmt.Errorf("%s: %w", s.path, err)
 	}
+	// A hand-edited file may hold "null" entries; they carry nothing, so
+	// they are dropped (and disappear with the next write). Entries that
+	// are present but unusable are kept, see Active and Invalid.
+	list := f.Accounts[:0]
 	for _, a := range f.Accounts {
+		if a == nil {
+			continue
+		}
 		a.normalize()
+		list = append(list, a)
 	}
-	s.list = f.Accounts
+	s.list = list
 	if fi, err := os.Stat(s.path); err == nil {
 		s.stamp = stampOf(fi)
 	}
@@ -119,16 +127,44 @@ func (s *Store) All() []*Account {
 	return out
 }
 
-// Active returns accounts that are not disabled.
+// Active returns the accounts that are enabled and valid.
 func (s *Store) Active() []*Account {
 	var out []*Account
 	for _, a := range s.All() {
-		if !a.Disabled {
+		if !a.Disabled && a.Validate() == nil {
 			out = append(out, a)
 		}
 	}
 	return out
 }
+
+// BadAccount is a stored entry that cannot be used.
+type BadAccount struct {
+	Index int // 1-based position in the file
+	Short string
+	Err   error
+}
+
+// Invalid lists the stored entries that Active leaves out because they are
+// broken (missing keys or addresses).
+func (s *Store) Invalid() []BadAccount {
+	var out []BadAccount
+	for i, a := range s.All() {
+		if err := a.Validate(); err != nil {
+			out = append(out, BadAccount{Index: i + 1, Short: shortSafe(a), Err: err})
+		}
+	}
+	return out
+}
+
+func shortSafe(a *Account) string {
+	if a.ID != "" || !a.PrivateKey.IsZero() {
+		return a.Short()
+	}
+	return "?"
+}
+
+var errNilAccount = errors.New("nil account")
 
 // Lookup returns the current stored version of the account with this key.
 func (s *Store) Lookup(key Key) *Account {
@@ -173,6 +209,11 @@ func indexOf(list []*Account, key Key) int {
 // Add appends accounts. Accounts whose private key already exists are
 // updated in place instead of duplicated.
 func (s *Store) Add(accs ...*Account) error {
+	for _, a := range accs {
+		if a == nil {
+			return errNilAccount
+		}
+	}
 	return s.mutate(func(list []*Account) []*Account {
 		for _, a := range accs {
 			if i := indexOf(list, a.PrivateKey); i >= 0 {
@@ -190,6 +231,9 @@ func (s *Store) Update(a *Account) error { return s.Add(a) }
 
 // Remove deletes an account (matched by private key).
 func (s *Store) Remove(a *Account) error {
+	if a == nil {
+		return errNilAccount
+	}
 	return s.mutate(func(list []*Account) []*Account {
 		if i := indexOf(list, a.PrivateKey); i >= 0 {
 			list = append(list[:i], list[i+1:]...)
@@ -201,6 +245,9 @@ func (s *Store) Remove(a *Account) error {
 // Replace swaps old for repl at the same position (keeps the slot order
 // stable across restarts).
 func (s *Store) Replace(old, repl *Account) error {
+	if old == nil || repl == nil {
+		return errNilAccount
+	}
 	return s.mutate(func(list []*Account) []*Account {
 		i := indexOf(list, old.PrivateKey)
 		if i < 0 {
@@ -219,6 +266,26 @@ func (s *Store) Replace(old, repl *Account) error {
 		}
 		list[i] = repl
 		return list
+	})
+}
+
+// Swap puts repl at old's position and moves old to the end of the list,
+// where it stays as a spare (used by unique_ip: old still works).
+func (s *Store) Swap(old, repl *Account) error {
+	if old == nil || repl == nil {
+		return errNilAccount
+	}
+	return s.mutate(func(list []*Account) []*Account {
+		if j := indexOf(list, repl.PrivateKey); j >= 0 {
+			list = append(list[:j], list[j+1:]...)
+		}
+		i := indexOf(list, old.PrivateKey)
+		if i < 0 {
+			return append(list, repl)
+		}
+		cur := list[i]
+		list[i] = repl
+		return append(list, cur)
 	})
 }
 

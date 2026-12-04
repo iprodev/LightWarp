@@ -4,6 +4,7 @@ import (
 	"context"
 	"io"
 	"log/slog"
+	"net/netip"
 	"strconv"
 	"sync"
 	"testing"
@@ -212,4 +213,108 @@ func TestUniqueIPTriesEndpointsFirst(t *testing.T) {
 			t.Fatalf("methods %v, want %v", ml.methods, want)
 		}
 	}
+}
+
+// Fix #4: the account a tunnel leaves for a unique IP still works; it stays
+// in accounts.json as a spare instead of being dropped (and orphaned at
+// Cloudflare), and the new account takes its place in the file.
+func TestUniqueIPKeepsOldAccountAsSpare(t *testing.T) {
+	ips := []string{"203.0.113.1", "203.0.113.1", "203.0.113.3"}
+	p, srv := startUniquePool(t, 2, ips, true, 4) // one endpoint: only "new account" can help
+	waitFor(t, p, "duplicate resolved", 15*time.Second, func(st Status) bool { return st.Healthy == 2 && st.UniqueIPs == 2 })
+	all := p.store.All()
+	if len(all) != 3 {
+		t.Fatalf("store has %d accounts, want all 3 kept", len(all))
+	}
+	for i, s := range p.slots {
+		if all[i].PrivateKey != s.account().PrivateKey {
+			t.Fatalf("slot %d's account is not at position %d in the file", s.Index, i+1)
+		}
+	}
+	moved := all[2].PrivateKey
+	if moved != srv.Accounts[0].PrivateKey && moved != srv.Accounts[1].PrivateKey {
+		t.Fatal("the replaced account should be the spare at the end of the file")
+	}
+}
+
+func TestUniqueCooldownDoubles(t *testing.T) {
+	want := []time.Duration{30 * time.Minute, time.Hour, 2 * time.Hour, 4 * time.Hour, 8 * time.Hour, 12 * time.Hour, 12 * time.Hour}
+	for n, w := range want {
+		if got := uniqueCooldown(n); got != w {
+			t.Errorf("cooldown after %d give-ups = %v, want %v", n, got, w)
+		}
+	}
+}
+
+// Fix #4: when every account shares one exit IP, unique_ip must not keep
+// registering accounts: new_accounts_per_hour caps it over the whole pool,
+// spares are used first and nothing is thrown away.
+func TestUniqueIPRegistrationBudget(t *testing.T) {
+	same := "198.51.100.20"
+	srv, err := fakewarp.Start(3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(srv.Close)
+	api, err := fakewarp.StartAPI(srv, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(api.Close)
+	useAPI(t, api)
+	for _, a := range srv.Accounts {
+		a.Source, a.AccountType = "registered", "free"
+		srv.SetExitIP(a.AddressV4, same)
+	}
+	store, _ := warp.OpenStore(t.TempDir())
+	store.Add(srv.Accounts...)
+	cfg := config.Default()
+	cfg.Count = 3
+	cfg.SocksBasePort = freePortBase(t, 4)
+	cfg.Pool.Socks, cfg.Pool.HTTP, cfg.API.Listen = "", "", ""
+	cfg.Warp.AutoRegister = true
+	cfg.Tunnel.Endpoints = []string{srv.Endpoint()}
+	cfg.Health.URL = srv.TraceURL()
+	cfg.Health.Interval = time.Hour
+	cfg.UniqueIP.Enabled, cfg.UniqueIP.Attempts, cfg.UniqueIP.NewAccountsPerHour = true, 2, 1
+	if err := cfg.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	ep, _ := netutil.ResolveAddrPort(context.Background(), srv.Endpoint(), false)
+	p, err := New(cfg, store, []netip.AddrPort{ep}, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := p.Start(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(p.Close)
+	waitFor(t, p, "settled", 30*time.Second, func(st Status) bool {
+		if st.Healthy != 3 {
+			return false
+		}
+		gaveUp := 0
+		for _, s := range p.slots {
+			s.mu.RLock()
+			if time.Now().Before(s.ipGiveUpUntil) {
+				gaveUp++
+			}
+			s.mu.RUnlock()
+		}
+		return st.UniqueIPs == 3 || st.UniqueIPs+gaveUp >= 3
+	})
+	time.Sleep(2 * time.Second)
+	if n := api.Registrations.Load(); n != 1 {
+		t.Fatalf("unique_ip registered %d accounts, the budget is 1", n)
+	}
+	if n := len(store.All()); n != 4 {
+		t.Fatalf("store has %d accounts, want 3 + 1 new, none dropped", n)
+	}
+}
+
+// useAPI points the WARP API client at a fake API for one test.
+func useAPI(t *testing.T, api *fakewarp.API) {
+	old := warp.BaseURL
+	warp.BaseURL = api.URL
+	t.Cleanup(func() { warp.BaseURL = old })
 }

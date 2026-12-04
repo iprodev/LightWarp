@@ -27,7 +27,7 @@ func TestRotatingPortFailover(t *testing.T) {
 	}
 	brokeAt := time.Now()
 
-	hc := socksClient(t, p.cfg.Pool.Socks)
+	hc := socksClient(t, p.conf().Pool.Socks)
 	who := "http://" + fakewarp.ServerIP + "/whoami"
 	for i := 0; i < 9; i++ {
 		resp, err := hc.Get(who)

@@ -29,6 +29,12 @@ var fallbackResolver = &net.Resolver{
 	},
 }
 
+// LookupBootstrap resolves host with the public DNS servers only.
+func LookupBootstrap(ctx context.Context, host string) ([]netip.Addr, error) {
+	addrs, err := fallbackResolver.LookupNetIP(ctx, "ip", host)
+	return unmapAll(addrs), err
+}
+
 // LookupIP resolves host with the system resolver and falls back to public
 // DNS servers when that fails.
 func LookupIP(ctx context.Context, host string) ([]netip.Addr, error) {
