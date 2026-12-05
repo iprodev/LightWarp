@@ -10,7 +10,8 @@ LightWarp turns N free (or WARP+) Cloudflare WARP accounts into N SOCKS5/HTTP
 proxies, each leaving through its own WARP tunnel, plus one rotating port that
 spreads connections over all healthy tunnels. All tunnels run inside **one
 small static Go binary**. It needs no root, no `/dev/net/tun`, no kernel
-WireGuard, no network namespaces and no Docker. Tunnels use WireGuard, or
+WireGuard, no network namespaces and no Docker (only the app's optional
+VPN mode uses a TUN device). Tunnels use WireGuard, or
 **MASQUE**, the HTTP/3 transport of the official client, which looks like
 ordinary HTTPS on UDP 443 where WireGuard is blocked.
 
@@ -185,6 +186,53 @@ with 2 MiB buffers nothing was dropped and they took 11 s.
   softfloat for OpenWrt, mips64, riscv64, loong64), Android/Termux, macOS,
   Windows and FreeBSD, plus a multi-arch Docker image.
 
+## App
+
+The LightWarp app for **Android, Windows, macOS and Linux** puts the same
+engine behind one Connect button. Download it from the
+[app releases](https://github.com/iprodev/LightWarp/releases?q=app-v&expanded=true)
+(tags `app-v…`; the engine keeps its own `v…` releases).
+
+**Connect** has three modes:
+
+* **Whole device (VPN)**, the default. On Android this is a VPN: every app and
+  DNS go through the WARP tunnels, and the local network stays direct on
+  Android 13+. On Windows, macOS and Linux the engine creates a TUN device
+  (Wintun on Windows) and takes the default route, so it asks for
+  administrator permission when you connect: UAC, the macOS password prompt
+  or `pkexec`. LightWarp's own traffic to Cloudflare stays pinned to the real
+  network interface, and the LAN keeps working. DNS goes through the tunnels
+  to 1.1.1.1 (`resolvectl` on Linux). If the app quits or crashes, the engine
+  stops by itself and undoes its routes and DNS changes.
+* **System proxy** (desktops): points the system proxy at the rotating HTTP
+  port and restores the old settings on disconnect. It needs no administrator
+  permission and covers browsers and apps that follow the system proxy
+  (Windows, macOS, GNOME).
+* **Proxy only**: starts the SOCKS5/HTTP ports and changes nothing else.
+
+The app also covers tunnels (check, new endpoint, new account), accounts
+(register, import files, WARP+ keys), settings, `doctor` and logs. It comes in
+English, فارسی, کوردی, 中文 and Русский. The button shows "Connected" once a
+tunnel works.
+
+**Manage a server from your phone.** Install the server with `--app`:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/iprodev/LightWarp/main/install.sh | sudo bash -s -- --app
+```
+
+This opens the management API on TCP port 9090 (`--app-port N` to change it)
+with HTTPS, a self-signed certificate and a random token, and prints a link
+(`lightwarp://HOST:9090?token=…&tls=1&fp=…`). In the app, open the server
+menu at the top, choose *Add server* and paste the link. The app trusts only
+the certificate whose fingerprint is in the link. Keep the link private: it
+gives full control. Open the port in the firewall (`ufw allow 9090/tcp`);
+`sudo lightwarp link` prints the link again.
+
+Building the app yourself: `app/tool/build_engine.sh android|linux|windows|macos`,
+then `flutter build …` in `app/` (Flutter 3.50). See
+[`app/README.md`](app/README.md).
+
 ## Install
 
 ### Linux server (systemd)
@@ -194,7 +242,8 @@ curl -fsSL https://raw.githubusercontent.com/iprodev/LightWarp/main/install.sh |
 ```
 
 Options: `--count 12`, `--listen 0.0.0.0`, `--user U --pass P`, `--open`,
-`--port 40001`, `--version v0.3.0`, `--no-sysctl`, `--uninstall [--purge]`. The service runs
+`--port 40001`, `--version v0.3.0`, `--no-sysctl`, `--app [--app-port N]`
+(see [App](#app)), `--uninstall [--purge]`. The service runs
 as an unprivileged `lightwarp` user with systemd sandboxing. Config lives in
 `/etc/lightwarp/config.yaml` and accounts in `/var/lib/lightwarp`.
 
@@ -284,6 +333,11 @@ lightwarp reload                         apply a changed config file (same as SI
 lightwarp doctor [--json]                what blocks WARP on this host/network?
 lightwarp config > config.yaml           commented default configuration
 lightwarp config check [-c FILE]         validate a config file
+lightwarp config get KEY                 print one setting, e.g. api.token
+lightwarp config set KEY=VALUE ...       change settings in the file (comments are kept)
+lightwarp link [--host HOST]             the link that adds this server to the app
+lightwarp run --tun                      route this computer through the pool (root/administrator)
+lightwarp sysproxy on --http ADDR | off | status   desktop system proxy (used by the app)
 ```
 
 ## Configuration
@@ -405,8 +459,22 @@ helps on networks that block or throttle WireGuard.
 | POST | `/api/check` | health-check all tunnels now |
 | POST | `/api/slots/{n}/check` · `/rotate` · `/replace` | per-tunnel actions |
 | POST | `/api/reload` | re-read the config file (like SIGHUP) |
+| GET  | `/api/info` | version, system, config path, whether it can restart |
+| GET · POST | `/api/accounts` | list · register (`{"count": 2, "license": "…"}`) |
+| POST | `/api/accounts/import` | import an account file (the body is the file) |
+| POST | `/api/accounts/{n}/license` | apply a WARP+ key (`{"key": "…"}`) |
+| DELETE | `/api/accounts/{n}?unregister=1` | remove an account |
+| GET · PUT · PATCH | `/api/config` | read · replace the file · change keys (`{"pool.strategy": "sticky"}`), then reload |
+| GET  | `/api/doctor` | network checks |
+| GET  | `/api/logs?after=N` | recent log lines |
+| POST | `/api/restart` | restart in place (not on Windows) |
+| POST | `/api/shutdown` | stop LightWarp |
 | GET  | `/metrics` | Prometheus |
 | GET  | `/healthz` | 200 when at least one tunnel is healthy |
+
+`api.tls: true` serves the API over HTTPS with a self-signed certificate
+(`api-cert.pem` in the data directory); `lightwarp link` prints its
+fingerprint. The CLI's `status`/`test`/`export` trust it the same way.
 
 ## How it works
 
@@ -450,6 +518,10 @@ commands return. Over HTTP, `GET /healthz?min=all` (or `?min=8`) answers 200 or
 503 the same way.
 
 ## Releases and versioning
+
+The app has its own releases (tags `app-vX.Y.Z`, *Actions → App release*),
+built from the same commit as the engine inside it. The rest of this section
+is about the engine.
 
 Versions follow [semantic versioning](https://semver.org) and are git tags
 (`v1.2.3`). Every release ships all binaries, `sha256sums.txt`, and the Docker

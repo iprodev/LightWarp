@@ -8,7 +8,7 @@
 
 [English](README.md) · **فارسی** · [کوردی](README.ckb.md) · [中文](README.zh-CN.md) · [Русский](README.ru.md)
 
-LightWarp تعداد N اکانت رایگان (یا WARP+) کلادفلر را به N پروکسی SOCKS5/HTTP تبدیل می‌کند. هر پروکسی از تونل WARP خودش خارج می‌شود. یک پورت چرخشی هم هست که اتصال‌ها را بین همه‌ی تونل‌های سالم پخش می‌کند. همه‌ی تونل‌ها داخل **یک باینری کوچک و استاتیک Go** اجرا می‌شوند. به root، `/dev/net/tun`، WireGuard کرنل، network namespace و Docker نیازی نیست. تونل‌ها با WireGuard کار می‌کنند، یا با **MASQUE**، پروتکل HTTP/3 کلاینت رسمی که روی UDP 443 شبیه HTTPS معمولی است و جایی که WireGuard بسته است به کار می‌آید.
+LightWarp تعداد N اکانت رایگان (یا WARP+) کلادفلر را به N پروکسی SOCKS5/HTTP تبدیل می‌کند. هر پروکسی از تونل WARP خودش خارج می‌شود. یک پورت چرخشی هم هست که اتصال‌ها را بین همه‌ی تونل‌های سالم پخش می‌کند. همه‌ی تونل‌ها داخل **یک باینری کوچک و استاتیک Go** اجرا می‌شوند. به root، `/dev/net/tun`، WireGuard کرنل، network namespace و Docker نیازی نیست (فقط حالت VPN اپ از کارت TUN استفاده می‌کند). تونل‌ها با WireGuard کار می‌کنند، یا با **MASQUE**، پروتکل HTTP/3 کلاینت رسمی که روی UDP 443 شبیه HTTPS معمولی است و جایی که WireGuard بسته است به کار می‌آید.
 
 هر اکانت WARP پورت مخصوص خودش را دارد، همه‌چیز به‌طور پیش‌فرض فقط روی 127.0.0.1 گوش می‌دهد، و نصب‌کننده‌ی یک‌خطی آن را به‌صورت سرویس systemd با دستورهای `status`، `test` و `export` راه می‌اندازد. به‌جای یک پروسه برای هر پروکسی، همه‌ی تونل‌ها در یک پروسه اجرا می‌شوند که برای مصرف کم رم بهینه شده است.
 
@@ -112,6 +112,32 @@ sudo sysctl -w net.core.rmem_max=4194304 net.core.wmem_max=4194304
 * REST API، متریک Prometheus روی `/metrics` و دستورهای `status`، `test`، `export`، `rotate`، `replace`، `reload` و `doctor`.
 * باینری استاتیک برای لینوکس (amd64، arm64، armv6/7، 386، mips/mipsle softfloat برای OpenWrt، mips64، riscv64 و loong64)، اندروید/Termux، مک، ویندوز و FreeBSD، به‌همراه ایمیج Docker چندمعماری.
 
+## اپ
+
+اپ LightWarp برای **اندروید، ویندوز، مک و لینوکس** همین موتور را پشت یک دکمه‌ی «اتصال» می‌گذارد. آن را از [انتشارهای اپ](https://github.com/iprodev/LightWarp/releases?q=app-v&expanded=true) دانلود کنید (تگ‌های `app-v…`؛ موتور انتشارهای `v…` خودش را دارد).
+
+«اتصال» سه حالت دارد:
+
+* **کل دستگاه (VPN)**، حالت پیش‌فرض. در اندروید یک VPN است: همه‌ی برنامه‌ها و DNS از تونل‌های WARP عبور می‌کنند و در اندروید ۱۳ به بالا شبکه‌ی محلی مستقیم می‌ماند. در ویندوز، مک و لینوکس موتور یک کارت شبکه‌ی TUN می‌سازد (در ویندوز Wintun) و مسیر پیش‌فرض را می‌گیرد؛ برای همین موقع اتصال دسترسی ادمین می‌خواهد: UAC، پنجره‌ی رمز مک یا `pkexec`. ترافیک خود LightWarp به کلادفلر روی کارت شبکه‌ی واقعی می‌ماند و LAN کار می‌کند. DNS از تونل‌ها به 1.1.1.1 می‌رود (در لینوکس با `resolvectl`). اگر اپ بسته شود یا کرش کند، موتور خودش متوقف می‌شود و مسیرها و تغییرات DNS را برمی‌گرداند.
+* **پروکسی سیستم** (دسکتاپ): پروکسی سیستم را روی پورت چرخشی HTTP می‌گذارد و هنگام قطع اتصال تنظیمات قبلی را برمی‌گرداند. دسترسی ادمین نمی‌خواهد و مرورگرها و برنامه‌هایی را پوشش می‌دهد که از پروکسی سیستم پیروی می‌کنند (ویندوز، مک، GNOME).
+* **فقط پروکسی**: فقط پورت‌های SOCKS5/HTTP را روشن می‌کند و چیز دیگری را تغییر نمی‌دهد.
+
+تونل‌ها (بررسی، اندپوینت جدید، اکانت جدید)، اکانت‌ها (ثبت، ایمپورت فایل، کلید WARP+)، تنظیمات، `doctor` و لاگ‌ها هم در اپ هستند. زبان‌ها: English، فارسی، کوردی، 中文 و Русский. دکمه وقتی «متصل» نشان می‌دهد که دست‌کم یک تونل کار کند.
+
+**مدیریت سرور از گوشی.** سرور را با `--app` نصب کنید:
+
+<div dir="ltr">
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/iprodev/LightWarp/main/install.sh | sudo bash -s -- --app
+```
+
+</div>
+
+این کار API مدیریت را روی پورت TCP 9090 (با `--app-port N` عوض می‌شود) با HTTPS، گواهی self-signed و توکن تصادفی باز می‌کند و یک لینک چاپ می‌کند (`lightwarp://HOST:9090?token=…&tls=1&fp=…`). در اپ، منوی سرور را در بالای صفحه باز کنید، «افزودن سرور» را بزنید و لینک را بچسبانید. اپ فقط به گواهی‌ای اعتماد می‌کند که اثر انگشتش در لینک است. لینک را محرمانه نگه دارید، چون کنترل کامل سرور را می‌دهد. پورت را در فایروال باز کنید (`ufw allow 9090/tcp`). دستور `sudo lightwarp link` لینک را دوباره چاپ می‌کند.
+
+ساختن اپ: `app/tool/build_engine.sh android|linux|windows|macos` و بعد `flutter build …` در پوشه‌ی `app/` (Flutter 3.50). [`app/README.md`](app/README.md) را ببینید.
+
 ## نصب
 
 ### سرور لینوکس (systemd)
@@ -124,7 +150,7 @@ curl -fsSL https://raw.githubusercontent.com/iprodev/LightWarp/main/install.sh |
 
 </div>
 
-گزینه‌ها: `--count 12`، `--listen 0.0.0.0`، `--user U --pass P`، `--open`، `--port 40001`، `--version v0.3.0`، `--no-sysctl` و `--uninstall [--purge]`. سرویس با کاربر بدون دسترسی `lightwarp` و با محدودیت‌های امنیتی systemd اجرا می‌شود. کانفیگ در `/etc/lightwarp/config.yaml` و اکانت‌ها در `/var/lib/lightwarp` ذخیره می‌شوند.
+گزینه‌ها: `--count 12`، `--listen 0.0.0.0`، `--user U --pass P`، `--open`، `--port 40001`، `--version v0.3.0`، `--no-sysctl`، `--app [--app-port N]` (بخش «اپ» را ببینید) و `--uninstall [--purge]`. سرویس با کاربر بدون دسترسی `lightwarp` و با محدودیت‌های امنیتی systemd اجرا می‌شود. کانفیگ در `/etc/lightwarp/config.yaml` و اکانت‌ها در `/var/lib/lightwarp` ذخیره می‌شوند.
 
 با `--listen 0.0.0.0` و بدون `--user/--pass`، نصب‌کننده یک رمز می‌سازد و نشان می‌دهد (`--open` این کار را نمی‌کند، برای پورت‌هایی که فایروال از آن‌ها محافظت می‌کند). موقع به‌روزرسانی، اول کانفیگ فعلی را با نسخه‌ی جدید چک می‌کند و اگر نسخه‌ی جدید با آن اجرا نشود، بدون هیچ تغییری متوقف می‌شود. نصب‌کننده سقف بافرهای UDP کرنل را هم به ۴ مگابایت می‌رساند (بخش «بافرهای UDP» را ببینید؛ `--no-sysctl` این کار را نمی‌کند).
 
@@ -205,6 +231,11 @@ lightwarp reload                         اعمال کانفیگ تغییرکر�
 lightwarp doctor [--json]                چه چیزی جلوی WARP را در این شبکه گرفته؟
 lightwarp config > config.yaml           کانفیگ پیش‌فرض با توضیحات
 lightwarp config check [-c FILE]         بررسی درستی فایل کانفیگ
+lightwarp config get KEY                 چاپ یک تنظیم، مثلاً api.token
+lightwarp config set KEY=VALUE ...       تغییر تنظیمات در فایل (توضیحات می‌مانند)
+lightwarp link [--host HOST]             لینک افزودن این سرور به اپ
+lightwarp run --tun                      عبور ترافیک کل این کامپیوتر از استخر (root/ادمین)
+lightwarp sysproxy on --http ADDR | off | status   پروکسی سیستم دسکتاپ (برای اپ)
 ```
 
 </div>
@@ -300,10 +331,22 @@ MASQUE بسته‌های IP تونل را داخل datagramهای HTTP/3 (CONNEC
 | POST | `/api/check` | health-check all tunnels now |
 | POST | `/api/slots/{n}/check` · `/rotate` · `/replace` | per-tunnel actions |
 | POST | `/api/reload` | re-read the config file (like SIGHUP) |
+| GET  | `/api/info` | version, system, config path, whether it can restart |
+| GET · POST | `/api/accounts` | list · register (`{"count": 2, "license": "…"}`) |
+| POST | `/api/accounts/import` | import an account file (the body is the file) |
+| POST | `/api/accounts/{n}/license` | apply a WARP+ key (`{"key": "…"}`) |
+| DELETE | `/api/accounts/{n}?unregister=1` | remove an account |
+| GET · PUT · PATCH | `/api/config` | read · replace the file · change keys (`{"pool.strategy": "sticky"}`), then reload |
+| GET  | `/api/doctor` | network checks |
+| GET  | `/api/logs?after=N` | recent log lines |
+| POST | `/api/restart` | restart in place (not on Windows) |
+| POST | `/api/shutdown` | stop LightWarp |
 | GET  | `/metrics` | Prometheus |
 | GET  | `/healthz` | 200 when at least one tunnel is healthy |
 
 </div>
+
+با `api.tls: true` این API روی HTTPS با گواهی self-signed اجرا می‌شود (`api-cert.pem` در پوشه‌ی داده)؛ `lightwarp link` اثر انگشت آن را چاپ می‌کند. دستورهای `status`، `test` و `export` هم به همین شکل به آن اعتماد می‌کنند.
 
 ## نحوه‌ی کار
 
@@ -352,6 +395,8 @@ lightwarp status -q --min-healthy 8  # تا وقتی ۸ تونل سالم باش
 Docker کد خروج ۱ را «unhealthy» حساب می‌کند (کد ۲ رزرو است)، و این دستورها دقیقاً همین را برمی‌گردانند. از طریق HTTP هم `GET /healthz?min=all` (یا `?min=8`) به همین شکل ۲۰۰ یا ۵۰۳ برمی‌گرداند.
 
 ## انتشار و نسخه‌بندی
+
+اپ انتشارهای جداگانه‌ی خودش را دارد (تگ‌های `app-vX.Y.Z`، از *Actions → App release*) و هر کدام از همان commitِ موتورِ داخلش ساخته می‌شود. بقیه‌ی این بخش درباره‌ی موتور است.
 
 نسخه‌ها از [نسخه‌بندی معنایی](https://semver.org) پیروی می‌کنند و به شکل تگ git هستند (`v1.2.3`). هر انتشار همه‌ی باینری‌ها، فایل `sha256sums.txt` و ایمیج Docker را دارد. ایمیج هم با نام تگ git و هم بدون `v` منتشر می‌شود: `ghcr.io/iprodev/lightwarp:v1.2.3` و `:1.2.3`، به‌علاوه‌ی `:1.2` و `:latest`. (نسخه‌ی v0.1.1 فقط با `:v0.1.1`، `:0.1` و `:latest` منتشر شد.) شماره‌ی نسخه داخل باینری ثبت می‌شود (`lightwarp version`).
 

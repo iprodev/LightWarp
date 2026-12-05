@@ -6,7 +6,7 @@
 
 **基于用户态 WireGuard 或 MASQUE（HTTP/3）的超轻量 Cloudflare WARP SOCKS5/HTTP 多代理池。**
 
-LightWarp 把 N 个免费（或 WARP+）Cloudflare WARP 账户变成 N 个 SOCKS5/HTTP 代理，每个代理都从自己的 WARP 隧道出口。另有一个轮换端口，会把连接分配到所有健康的隧道上。所有隧道都运行在**一个小巧的静态 Go 二进制文件**里：不需要 root、`/dev/net/tun`、内核 WireGuard、网络命名空间，也不需要 Docker。隧道可以使用 WireGuard，也可以使用 **MASQUE**：官方客户端的 HTTP/3 传输方式，在网络上看起来就像访问 UDP 443 的普通 HTTPS，适合 WireGuard 被封锁的网络。
+LightWarp 把 N 个免费（或 WARP+）Cloudflare WARP 账户变成 N 个 SOCKS5/HTTP 代理，每个代理都从自己的 WARP 隧道出口。另有一个轮换端口，会把连接分配到所有健康的隧道上。所有隧道都运行在**一个小巧的静态 Go 二进制文件**里：不需要 root、`/dev/net/tun`、内核 WireGuard、网络命名空间，也不需要 Docker（只有应用的可选 VPN 模式会用到 TUN 网卡）。隧道可以使用 WireGuard，也可以使用 **MASQUE**：官方客户端的 HTTP/3 传输方式，在网络上看起来就像访问 UDP 443 的普通 HTTPS，适合 WireGuard 被封锁的网络。
 
 每个 WARP 账户都有自己的端口，默认只监听 127.0.0.1，一行命令即可安装为 systemd 服务，并提供 `status`/`test`/`export` 命令。所有隧道共享同一个为低内存优化的进程，而不是每个代理一个进程。
 
@@ -94,6 +94,28 @@ sudo sysctl -w net.core.rmem_max=4194304 net.core.wmem_max=4194304
 * REST API、Prometheus `/metrics`，以及 `status`/`test`/`export`/`rotate`/`replace`/`reload`/`doctor` 命令。
 * 静态二进制文件覆盖 Linux（amd64、arm64、armv6/7、386、OpenWrt 用的 mips/mipsle softfloat、mips64、riscv64、loong64）、Android/Termux、macOS、Windows 和 FreeBSD，另有多架构 Docker 镜像。
 
+## 应用
+
+LightWarp 应用支持 **Android、Windows、macOS 和 Linux**，把同一个引擎放在一个“连接”按钮后面。请从[应用发布页](https://github.com/iprodev/LightWarp/releases?q=app-v&expanded=true)下载（标签为 `app-v…`；引擎仍使用自己的 `v…` 发布）。
+
+“连接”有三种模式：
+
+* **整台设备（VPN）**，默认模式。在 Android 上是一个 VPN：所有应用和 DNS 都经由 WARP 隧道，Android 13 及以上版本的局域网保持直连。在 Windows、macOS 和 Linux 上，引擎会创建一个 TUN 网卡（Windows 上为 Wintun）并接管默认路由，因此连接时会请求管理员权限：UAC、macOS 的密码提示或 `pkexec`。LightWarp 自己发往 Cloudflare 的流量固定走真实网卡，局域网照常可用。DNS 经隧道发往 1.1.1.1（Linux 上通过 `resolvectl`）。如果应用退出或崩溃，引擎会自行停止，并撤销它对路由和 DNS 的修改。
+* **系统代理**（桌面）：把系统代理指向轮换 HTTP 端口，断开时恢复原来的设置。无需管理员权限，覆盖遵循系统代理的浏览器和应用（Windows、macOS、GNOME）。
+* **仅代理**：只启动 SOCKS5/HTTP 端口，不改动其他任何设置。
+
+应用还包括隧道（检测、更换端点、更换账户）、账户（注册、导入文件、WARP+ 密钥）、设置、`doctor` 和日志，界面提供 English、فارسی、کوردی、中文 和 Русский。至少有一条隧道正常工作时，按钮才显示“已连接”。
+
+**用手机管理服务器。** 安装服务器时加上 `--app`：
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/iprodev/LightWarp/main/install.sh | sudo bash -s -- --app
+```
+
+这会在 TCP 端口 9090（可用 `--app-port N` 修改）上开启管理 API，使用 HTTPS、自签名证书和随机令牌，并输出一个链接（`lightwarp://HOST:9090?token=…&tls=1&fp=…`）。在应用中打开页面顶部的服务器菜单，选择“添加服务器”并粘贴链接。应用只信任指纹与链接中一致的证书。请妥善保管该链接：它可以完全控制服务器。在防火墙中放行该端口（`ufw allow 9090/tcp`）；`sudo lightwarp link` 可再次输出链接。
+
+自行构建应用：`app/tool/build_engine.sh android|linux|windows|macos`，然后在 `app/` 中运行 `flutter build …`（Flutter 3.50）。详见 [`app/README.md`](app/README.md)。
+
 ## 安装
 
 ### Linux 服务器（systemd）
@@ -102,7 +124,7 @@ sudo sysctl -w net.core.rmem_max=4194304 net.core.wmem_max=4194304
 curl -fsSL https://raw.githubusercontent.com/iprodev/LightWarp/main/install.sh | sudo bash
 ```
 
-可用选项：`--count 12`、`--listen 0.0.0.0`、`--user U --pass P`、`--open`、`--port 40001`、`--version v0.3.0`、`--no-sysctl`、`--uninstall [--purge]`。服务以无特权用户 `lightwarp` 运行，并启用了 systemd 沙箱。配置文件在 `/etc/lightwarp/config.yaml`，账户数据在 `/var/lib/lightwarp`。
+可用选项：`--count 12`、`--listen 0.0.0.0`、`--user U --pass P`、`--open`、`--port 40001`、`--version v0.3.0`、`--no-sysctl`、`--app [--app-port N]`（见[应用](#应用)）、`--uninstall [--purge]`。服务以无特权用户 `lightwarp` 运行，并启用了 systemd 沙箱。配置文件在 `/etc/lightwarp/config.yaml`，账户数据在 `/var/lib/lightwarp`。
 
 使用 `--listen 0.0.0.0` 且未提供 `--user/--pass` 时，安装脚本会生成一个密码并显示出来（`--open` 则不生成，适用于有防火墙保护的端口）。升级时会先用新版本检查现有配置；如果新版本无法用该配置启动，脚本会在不做任何改动的情况下停止。安装脚本还会把内核的 UDP 缓冲区上限提高到 4 MiB（见 [UDP 缓冲区](#udp-缓冲区)；`--no-sysctl` 可跳过）。
 
@@ -175,6 +197,11 @@ lightwarp reload                         应用修改后的配置文件（等同
 lightwarp doctor [--json]                找出本机/本网络中阻碍 WARP 的原因
 lightwarp config > config.yaml           输出带注释的默认配置
 lightwarp config check [-c FILE]         检查配置文件
+lightwarp config get KEY                 输出单个设置，例如 api.token
+lightwarp config set KEY=VALUE ...       修改配置文件中的设置（保留注释）
+lightwarp link [--host HOST]             输出把本服务器添加到应用的链接
+lightwarp run --tun                      让本机所有流量经过代理池（需要 root/管理员）
+lightwarp sysproxy on --http ADDR | off | status   桌面系统代理（供应用使用）
 ```
 
 ## 配置
@@ -254,8 +281,20 @@ MASQUE 把隧道的 IP 数据包放在 HTTP/3 datagram（CONNECT-IP，RFC 9484�
 | POST | `/api/check` | 立即检查所有隧道 |
 | POST | `/api/slots/{n}/check` · `/rotate` · `/replace` | 单条隧道操作 |
 | POST | `/api/reload` | 重新读取配置文件（等同 SIGHUP） |
+| GET  | `/api/info` | 版本、系统、配置路径、能否重启 |
+| GET · POST | `/api/accounts` | 列出 · 注册（`{"count": 2, "license": "…"}`） |
+| POST | `/api/accounts/import` | 导入账户文件（请求体即文件内容） |
+| POST | `/api/accounts/{n}/license` | 应用 WARP+ 密钥（`{"key": "…"}`） |
+| DELETE | `/api/accounts/{n}?unregister=1` | 删除账户 |
+| GET · PUT · PATCH | `/api/config` | 读取 · 替换整个文件 · 修改个别键（`{"pool.strategy": "sticky"}`），然后重载 |
+| GET  | `/api/doctor` | 网络检查 |
+| GET  | `/api/logs?after=N` | 最近的日志 |
+| POST | `/api/restart` | 原地重启（Windows 不支持） |
+| POST | `/api/shutdown` | 停止 LightWarp |
 | GET  | `/metrics` | Prometheus 指标 |
 | GET  | `/healthz` | 至少一条隧道健康时返回 200 |
+
+设置 `api.tls: true` 后，API 通过 HTTPS 提供服务，使用自签名证书（数据目录中的 `api-cert.pem`）；`lightwarp link` 会输出证书指纹。CLI 的 `status`、`test`、`export` 也以同样方式信任它。
 
 ## 工作原理
 
@@ -281,6 +320,8 @@ lightwarp status -q --min-healthy 8  # 只要有 8 条隧道可用就算健康
 Docker 把退出码 1 视为 unhealthy（2 为保留值），这些命令返回的正是 1。通过 HTTP，`GET /healthz?min=all`（或 `?min=8`）同样返回 200 或 503。
 
 ## 发布与版本管理
+
+应用有独立的发布（标签 `app-vX.Y.Z`，通过 *Actions → App release* 发布），每次都与其内置的引擎由同一提交构建。本节其余内容针对引擎。
 
 版本遵循[语义化版本](https://semver.org)，以 git 标签表示（`v1.2.3`）。每次发布都包含全部二进制文件、`sha256sums.txt` 和 Docker 镜像。镜像同时以 git 标签名和去掉 `v` 的形式发布：`ghcr.io/iprodev/lightwarp:v1.2.3` 和 `:1.2.3`，另有 `:1.2` 和 `:latest`。（v0.1.1 只发布了 `:v0.1.1`、`:0.1` 和 `:latest`。）版本号会编译进二进制文件（`lightwarp version`）。
 

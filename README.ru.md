@@ -11,7 +11,8 @@ SOCKS5/HTTP-прокси: каждый выходит в интернет чер
 Есть и общий порт с ротацией, который распределяет подключения по всем рабочим
 туннелям. Все туннели работают внутри **одного небольшого статического
 бинарника на Go**. Не нужны ни root, ни `/dev/net/tun`, ни WireGuard в ядре, ни
-сетевые пространства имён, ни Docker. Туннели работают через WireGuard или
+сетевые пространства имён, ни Docker (TUN-устройство нужно только
+необязательному режиму VPN в приложении). Туннели работают через WireGuard или
 через **MASQUE** — HTTP/3-транспорт официального клиента, который на UDP 443
 выглядит как обычный HTTPS и выручает там, где WireGuard заблокирован.
 
@@ -197,6 +198,54 @@ sudo sysctl -w net.core.rmem_max=4194304 net.core.wmem_max=4194304
   softfloat для OpenWrt, mips64, riscv64, loong64), Android/Termux, macOS,
   Windows и FreeBSD, а также мультиархитектурный Docker-образ.
 
+## Приложение
+
+Приложение LightWarp для **Android, Windows, macOS и Linux** — тот же движок
+за одной кнопкой «Подключить». Скачать его можно в
+[релизах приложения](https://github.com/iprodev/LightWarp/releases?q=app-v&expanded=true)
+(теги `app-v…`; у движка свои релизы `v…`).
+
+У кнопки три режима:
+
+* **Всё устройство (VPN)** — по умолчанию. На Android это VPN: все приложения
+  и DNS идут через туннели WARP, а локальная сеть на Android 13+ остаётся
+  напрямую. На Windows, macOS и Linux движок создаёт TUN-устройство (на
+  Windows — Wintun) и забирает маршрут по умолчанию, поэтому при подключении
+  просит права администратора: UAC, запрос пароля macOS или `pkexec`.
+  Собственный трафик LightWarp к Cloudflare привязан к настоящему сетевому
+  интерфейсу, локальная сеть продолжает работать. DNS идёт через туннели на
+  1.1.1.1 (на Linux через `resolvectl`). Если приложение закроется или упадёт,
+  движок остановится сам и вернёт маршруты и настройки DNS.
+* **Системный прокси** (компьютеры): направляет системный прокси на HTTP-порт
+  с ротацией и при отключении возвращает прежние настройки. Права
+  администратора не нужны; работает для браузеров и приложений, которые
+  следуют системному прокси (Windows, macOS, GNOME).
+* **Только прокси**: запускает порты SOCKS5/HTTP и больше ничего не меняет.
+
+В приложении также есть туннели (проверка, новый эндпоинт, новый аккаунт),
+аккаунты (регистрация, импорт файлов, ключи WARP+), настройки, `doctor` и
+логи. Языки: English, فارسی, کوردی, 中文 и Русский. Кнопка показывает
+«Подключено», как только заработает хотя бы один туннель.
+
+**Управление сервером с телефона.** Установите сервер с `--app`:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/iprodev/LightWarp/main/install.sh | sudo bash -s -- --app
+```
+
+Так открывается API управления на TCP-порту 9090 (`--app-port N` меняет его)
+с HTTPS, самоподписанным сертификатом и случайным токеном, а установщик
+печатает ссылку (`lightwarp://HOST:9090?token=…&tls=1&fp=…`). В приложении
+откройте меню сервера вверху, выберите «Добавить сервер» и вставьте ссылку.
+Приложение доверяет только сертификату с отпечатком из ссылки. Не показывайте
+ссылку посторонним: она даёт полный контроль над сервером. Откройте порт в
+файрволе (`ufw allow 9090/tcp`); `sudo lightwarp link` напечатает ссылку
+снова.
+
+Сборка приложения: `app/tool/build_engine.sh android|linux|windows|macos`,
+затем `flutter build …` в `app/` (Flutter 3.50). Подробнее — в
+[`app/README.md`](app/README.md).
+
 ## Установка
 
 ### Linux-сервер (systemd)
@@ -206,7 +255,8 @@ curl -fsSL https://raw.githubusercontent.com/iprodev/LightWarp/main/install.sh |
 ```
 
 Опции: `--count 12`, `--listen 0.0.0.0`, `--user U --pass P`, `--open`,
-`--port 40001`, `--version v0.3.0`, `--no-sysctl`, `--uninstall [--purge]`.
+`--port 40001`, `--version v0.3.0`, `--no-sysctl`, `--app [--app-port N]`
+(см. [Приложение](#приложение)), `--uninstall [--purge]`.
 Сервис работает от непривилегированного пользователя `lightwarp` в песочнице
 systemd. Конфиг лежит в `/etc/lightwarp/config.yaml`, аккаунты — в
 `/var/lib/lightwarp`.
@@ -299,6 +349,11 @@ lightwarp reload                         apply a changed config file (same as SI
 lightwarp doctor [--json]                what blocks WARP on this host/network?
 lightwarp config > config.yaml           commented default configuration
 lightwarp config check [-c FILE]         validate a config file
+lightwarp config get KEY                 print one setting, e.g. api.token
+lightwarp config set KEY=VALUE ...       change settings in the file (comments are kept)
+lightwarp link [--host HOST]             the link that adds this server to the app
+lightwarp run --tun                      route this computer through the pool (root/administrator)
+lightwarp sysproxy on --http ADDR | off | status   desktop system proxy (used by the app)
 ```
 
 ## Конфигурация
@@ -425,8 +480,22 @@ MASQUE передаёт IP-пакеты туннеля в датаграммах
 | POST | `/api/check` | проверить все туннели прямо сейчас |
 | POST | `/api/slots/{n}/check` · `/rotate` · `/replace` | действия с одним туннелем |
 | POST | `/api/reload` | перечитать конфиг (как SIGHUP) |
+| GET  | `/api/info` | версия, система, путь к конфигу, можно ли перезапустить |
+| GET · POST | `/api/accounts` | список · регистрация (`{"count": 2, "license": "…"}`) |
+| POST | `/api/accounts/import` | импорт файла аккаунтов (тело запроса — сам файл) |
+| POST | `/api/accounts/{n}/license` | применить ключ WARP+ (`{"key": "…"}`) |
+| DELETE | `/api/accounts/{n}?unregister=1` | удалить аккаунт |
+| GET · PUT · PATCH | `/api/config` | прочитать · заменить файл · изменить ключи (`{"pool.strategy": "sticky"}`), затем перезагрузка |
+| GET  | `/api/doctor` | проверки сети |
+| GET  | `/api/logs?after=N` | последние строки лога |
+| POST | `/api/restart` | перезапуск на месте (не на Windows) |
+| POST | `/api/shutdown` | остановить LightWarp |
 | GET  | `/metrics` | Prometheus |
 | GET  | `/healthz` | 200, если работает хотя бы один туннель |
+
+С `api.tls: true` API работает по HTTPS с самоподписанным сертификатом
+(`api-cert.pem` в каталоге данных); `lightwarp link` печатает его отпечаток.
+Команды `status`, `test` и `export` доверяют ему так же.
 
 ## Как это работает
 
@@ -471,6 +540,10 @@ Docker считает код 1 признаком «unhealthy» (2 зарезе�
 отвечает 200 или 503.
 
 ## Релизы и версии
+
+У приложения свои релизы (теги `app-vX.Y.Z`, *Actions → App release*); каждый
+собирается из того же коммита, что и движок внутри. Остальная часть раздела —
+о движке.
 
 Версии следуют [семантическому версионированию](https://semver.org) и
 оформляются git-тегами (`v1.2.3`). Каждый релиз содержит все бинарники,
