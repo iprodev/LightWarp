@@ -15,6 +15,8 @@ described in the main [README](../README.md#app).
 | `lib/src/pages/` | Home (Connect), Tunnels, Accounts, Settings and the pages behind them |
 | `lib/l10n/` | texts in en, fa, ckb, zh, ru (`flutter gen-l10n`) |
 | `android/…/LightWarpService.kt` | foreground service: runs `liblightwarp.so`, builds the VPN and hands its TUN descriptor to the engine (`run --vpn-socket`) |
+| `lib/src/theme.dart` | the "Signal" look: colors (light and dark) and fonts |
+| `assets/fonts/` | Vazirmatn, Lalezar and JetBrains Mono (SIL Open Font License), bundled so nothing is downloaded |
 | `tool/build_engine.sh` | builds the engine where each platform looks for it |
 | `tool/package.sh` | release builds into `dist/` |
 

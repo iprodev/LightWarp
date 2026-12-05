@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../l10n/app_localizations.dart';
 import 'api.dart';
+import 'theme.dart';
 
 /// Green, red or grey dot for a health state (null = not checked yet).
 class StatusDot extends StatelessWidget {
@@ -79,17 +80,20 @@ Future<bool> confirm(
   return ok ?? false;
 }
 
-/// A titled group of controls.
+/// A titled group of controls: a white card with round corners.
 class Section extends StatelessWidget {
-  const Section({super.key, this.title, required this.children, this.padding});
+  const Section({super.key, this.title, required this.children, this.padding, this.color});
   final String? title;
   final List<Widget> children;
   final EdgeInsetsGeometry? padding;
+  final Color? color;
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
     return Card(
-      margin: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+      color: color,
+      margin: const EdgeInsets.fromLTRB(20, 6, 20, 6),
       clipBehavior: Clip.antiAlias,
       child: Padding(
         padding: padding ?? const EdgeInsets.symmetric(vertical: 8),
@@ -98,15 +102,154 @@ class Section extends StatelessWidget {
           children: [
             if (title != null)
               Padding(
-                padding: const EdgeInsetsDirectional.fromSTEB(16, 8, 16, 4),
-                child: Text(
-                  title!,
-                  style: Theme.of(context).textTheme.titleSmall?.copyWith(color: Theme.of(context).colorScheme.primary),
-                ),
+                padding: const EdgeInsetsDirectional.fromSTEB(16, 6, 16, 2),
+                child: Text(title!, style: theme.textTheme.titleSmall?.copyWith(color: theme.colorScheme.primary)),
               ),
             ...children,
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// A page's big title (Lalezar) with a line under it and an optional
+/// action on the other side.
+class PageHeader extends StatelessWidget {
+  const PageHeader({super.key, required this.title, this.subtitle, this.action});
+  final String title;
+  final String? subtitle;
+  final Widget? action;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 12, 20, 10),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: theme.textTheme.displaySmall?.copyWith(color: theme.colorScheme.primary, height: 1.15),
+                ),
+                if (subtitle != null && subtitle!.isNotEmpty)
+                  Text(subtitle!, style: theme.textTheme.bodyMedium?.copyWith(color: Signal.of(context).muted)),
+              ],
+            ),
+          ),
+          ?action,
+        ],
+      ),
+    );
+  }
+}
+
+/// Four bars like a phone's signal meter: [level] of them lit (0–4).
+class SignalBars extends StatelessWidget {
+  const SignalBars(this.level, {super.key, this.color, this.dim, this.label});
+  final int level;
+  final Color? color;
+  final Color? dim;
+  final String? label;
+
+  /// Bars for a tunnel: by latency when it works, none when it does not.
+  static int levelFor({required bool healthy, required int latencyMs}) {
+    if (!healthy) return 0;
+    if (latencyMs <= 0) return 2;
+    if (latencyMs < 80) return 4;
+    if (latencyMs < 150) return 3;
+    if (latencyMs < 300) return 2;
+    return 1;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final on = color ?? Theme.of(context).colorScheme.primary;
+    final off = dim ?? Theme.of(context).colorScheme.outlineVariant;
+    return Semantics(
+      label: label,
+      child: SizedBox(
+        height: 22,
+        child: Row(
+          // Rising to the right, as on every phone, in any language.
+          textDirection: TextDirection.ltr,
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.end,
+          children: [
+            for (final (i, h) in const [8.0, 13.0, 18.0, 22.0].indexed) ...[
+              if (i > 0) const SizedBox(width: 3),
+              Container(
+                width: 5,
+                height: h,
+                decoration: BoxDecoration(color: i < level ? on : off, borderRadius: BorderRadius.circular(2)),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// A small rounded label: running (lime), failing (coral), or neutral.
+class StateChip extends StatelessWidget {
+  const StateChip(this.text, {super.key, required this.kind});
+  final String text;
+
+  /// 'ok', 'bad' or anything else for neutral.
+  final String kind;
+
+  @override
+  Widget build(BuildContext context) {
+    final sig = Signal.of(context);
+    final scheme = Theme.of(context).colorScheme;
+    final (bg, fg) = switch (kind) {
+      'ok' => (sig.lime, sig.onLime),
+      'bad' => (sig.coral, sig.onCoral),
+      _ => (scheme.surfaceContainerHighest, scheme.onSurface),
+    };
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+      decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(12)),
+      child: Text(
+        text,
+        style: TextStyle(color: fg, fontSize: 12, fontWeight: FontWeight.w800),
+      ),
+    );
+  }
+}
+
+/// A rounded square with a number or code in it (tunnel number, country).
+class Badge2 extends StatelessWidget {
+  const Badge2(this.text, {super.key, this.mono = false, this.idle = false});
+  final String text;
+  final bool mono;
+  final bool idle;
+
+  @override
+  Widget build(BuildContext context) {
+    final sig = Signal.of(context);
+    return Container(
+      width: 40,
+      height: 40,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(color: idle ? sig.heroIdle : sig.hero, borderRadius: BorderRadius.circular(14)),
+      child: Text(
+        text,
+        textDirection: TextDirection.ltr,
+        style: mono
+            ? kMono.copyWith(color: sig.lime, fontWeight: FontWeight.w700, fontSize: 13)
+            : TextStyle(
+                fontFamily: kDisplayFont,
+                fontFamilyFallback: const [kBodyFont],
+                color: idle ? Colors.white : sig.lime,
+                fontSize: 20,
+              ),
       ),
     );
   }
@@ -160,7 +303,7 @@ class CopyTile extends StatelessWidget {
       title: Text(label),
       subtitle: Directionality(
         textDirection: TextDirection.ltr,
-        child: Text(value, style: const TextStyle(fontFamily: 'monospace')),
+        child: Text(value, style: kMono),
       ),
       trailing: IconButton(
         tooltip: L.of(context).copy,

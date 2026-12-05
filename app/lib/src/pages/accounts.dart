@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../l10n/app_localizations.dart';
 import '../api.dart';
 import '../state.dart';
+import '../theme.dart';
 import '../widgets.dart';
 
 class AccountsPage extends StatefulWidget {
@@ -25,13 +26,21 @@ class _AccountsPageState extends State<AccountsPage> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    final id = AppScope.of(context).current?.id ?? '';
+    final state = AppScope.of(context);
+    final id = state.current?.id ?? '';
+    final up = state.connected;
     if (id != _serverId) {
       _serverId = id;
       _accounts = null;
       _load();
+    } else if (up && !_wasUp && _accounts == null) {
+      // The engine came up after this page first asked.
+      _load();
     }
+    _wasUp = up;
   }
+
+  bool _wasUp = false;
 
   Future<void> _load() async {
     final client = AppScope.read(context).client;
@@ -115,7 +124,7 @@ class _AccountsPageState extends State<AccountsPage> {
               maxLines: 10,
               minLines: 6,
               textDirection: TextDirection.ltr,
-              style: const TextStyle(fontFamily: 'monospace', fontSize: 12),
+              style: const TextStyle(fontFamily: kMonoFont, fontSize: 12),
               decoration: InputDecoration(hintText: t.pasteConfigHint, border: const OutlineInputBorder()),
             ),
           ),
@@ -239,35 +248,68 @@ class _AccountsPageState extends State<AccountsPage> {
   Widget build(BuildContext context) {
     final t = L.of(context);
     final accounts = _accounts;
-    Widget body;
-    if (accounts == null) {
-      body = _error.isNotEmpty
-          ? ErrorView(message: _error, onRetry: _load)
-          : const Center(child: CircularProgressIndicator());
-    } else if (accounts.isEmpty) {
-      body = ErrorView(message: t.noAccounts, icon: Icons.badge_outlined);
-    } else {
-      body = RefreshIndicator(
-        onRefresh: _load,
-        child: ListView(
-          padding: const EdgeInsets.only(top: 8, bottom: 88),
-          children: [for (final a in accounts) _AccountTile(a, onLicense: _license, onRemove: _remove)],
+    final plus = accounts?.where((a) => a.premium).length ?? 0;
+    final target = _plusTarget(accounts);
+    final header = <Widget>[
+      PageHeader(title: t.tabAccounts, subtitle: accounts == null ? null : t.accountsSummary(accounts.length, plus)),
+      Padding(
+        padding: const EdgeInsets.fromLTRB(20, 4, 20, 10),
+        child: Row(
+          children: [
+            Expanded(
+              child: FilledButton.icon(
+                onPressed: _working ? null : _register,
+                style: FilledButton.styleFrom(minimumSize: const Size(0, 52)),
+                icon: const Icon(Icons.add),
+                label: Text(t.register),
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: OutlinedButton.icon(
+                onPressed: _working ? null : _add,
+                style: OutlinedButton.styleFrom(
+                  minimumSize: const Size(0, 52),
+                  side: BorderSide(color: Theme.of(context).colorScheme.primary, width: 2),
+                  foregroundColor: Theme.of(context).colorScheme.primary,
+                ),
+                icon: const Icon(Icons.download),
+                label: Text(t.import),
+              ),
+            ),
+          ],
         ),
-      );
+      ),
+      if (_working) const Padding(padding: EdgeInsets.symmetric(horizontal: 20), child: LinearProgressIndicator()),
+    ];
+    final List<Widget> rest;
+    if (accounts == null) {
+      rest = [
+        _error.isNotEmpty
+            ? ErrorView(message: _error, onRetry: _load)
+            : const Padding(
+                padding: EdgeInsets.all(32),
+                child: Center(child: CircularProgressIndicator()),
+              ),
+      ];
+    } else if (accounts.isEmpty) {
+      rest = [ErrorView(message: t.noAccounts, icon: Icons.key_outlined)];
+    } else {
+      rest = [
+        for (final a in accounts) _AccountTile(a, onLicense: _license, onRemove: _remove),
+        if (target != null) _PlusCard(target, onApply: _license),
+      ];
     }
-    return Scaffold(
-      body: Column(
-        children: [
-          if (_working) const LinearProgressIndicator(),
-          Expanded(child: body),
-        ],
-      ),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: _working ? null : _add,
-        icon: const Icon(Icons.add),
-        label: Text(t.addAccounts),
-      ),
+    return RefreshIndicator(
+      onRefresh: _load,
+      child: ListView(padding: const EdgeInsets.only(bottom: 24), children: [...header, ...rest]),
     );
+  }
+
+  /// The account a WARP+ key would go to: a free one in use, else any free one.
+  static Account? _plusTarget(List<Account>? accounts) {
+    final free = accounts?.where((a) => !a.premium && a.state != 'broken').toList() ?? [];
+    return free.where((a) => a.slot > 0).firstOrNull ?? free.firstOrNull;
   }
 }
 
@@ -281,6 +323,7 @@ class _AccountTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = L.of(context);
     final scheme = Theme.of(context).colorScheme;
+    final sig = Signal.of(context);
     final where = a.state == 'broken'
         ? '${t.accountBroken}: ${a.error}'
         : a.state == 'disabled'
@@ -288,40 +331,117 @@ class _AccountTile extends StatelessWidget {
         : a.slot > 0
         ? t.inTunnel(a.slot)
         : t.spare;
+    final fg = a.premium ? sig.onLavender : scheme.onSurface;
     return Card(
-      margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-      child: ListTile(
-        leading: CircleAvatar(
-          backgroundColor: a.premium ? Colors.amber.shade200 : scheme.secondaryContainer,
-          child: Icon(a.premium ? Icons.star : Icons.person_outline, color: a.premium ? Colors.brown : null),
-        ),
-        title: Row(
+      color: a.premium ? sig.lavender : null,
+      margin: const EdgeInsets.fromLTRB(20, 5, 20, 5),
+      child: Padding(
+        padding: const EdgeInsetsDirectional.fromSTEB(14, 12, 4, 12),
+        child: Row(
           children: [
-            Text('#${a.index}  '),
-            Flexible(
-              child: Text(
-                a.id,
-                textDirection: TextDirection.ltr,
-                style: const TextStyle(fontFamily: 'monospace'),
+            Container(
+              width: 44,
+              height: 44,
+              decoration: BoxDecoration(
+                color: a.premium ? Colors.white.withValues(alpha: 0.6) : scheme.surface,
+                borderRadius: BorderRadius.circular(16),
               ),
+              child: Icon(Icons.key, color: a.premium ? sig.onLavender : scheme.primary, size: 20),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Text(
+                        '#${a.index} ',
+                        style: TextStyle(color: fg, fontWeight: FontWeight.w700),
+                      ),
+                      Flexible(
+                        child: Ltr(
+                          a.id,
+                          style: kMono.copyWith(fontWeight: FontWeight.w700, fontSize: 15, color: fg),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 2),
+                  Wrap(
+                    spacing: 6,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      if (a.premium)
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 1),
+                          decoration: BoxDecoration(color: sig.hero, borderRadius: BorderRadius.circular(8)),
+                          child: Text(
+                            'WARP+',
+                            style: TextStyle(color: sig.lime, fontWeight: FontWeight.w800, fontSize: 12),
+                          ),
+                        ),
+                      Text(
+                        [if (!a.premium) t.free, a.tunnel == 'masque' ? 'MASQUE' : 'WireGuard', where].join(' · '),
+                        style: TextStyle(fontSize: 13, color: a.premium ? sig.onLavender : sig.muted),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+            PopupMenuButton<String>(
+              iconColor: fg,
+              onSelected: (v) => switch (v) {
+                'license' => onLicense(a),
+                'copy' => copyText(context, a.id),
+                _ => onRemove(a),
+              },
+              itemBuilder: (_) => [
+                PopupMenuItem(value: 'license', child: Text(t.applyWarpPlus)),
+                PopupMenuItem(value: 'copy', child: Text(t.copyId)),
+                PopupMenuItem(
+                  value: 'remove',
+                  child: Text(t.remove, style: TextStyle(color: scheme.error)),
+                ),
+              ],
             ),
           ],
         ),
-        subtitle: Text(
-          [a.premium ? 'WARP+' : t.free, a.tunnel == 'masque' ? 'MASQUE' : 'WireGuard', where].join(' · '),
-        ),
-        trailing: PopupMenuButton<String>(
-          onSelected: (v) => switch (v) {
-            'license' => onLicense(a),
-            'copy' => copyText(context, a.id),
-            _ => onRemove(a),
-          },
-          itemBuilder: (_) => [
-            PopupMenuItem(value: 'license', child: Text(t.applyWarpPlus)),
-            PopupMenuItem(value: 'copy', child: Text(t.copyId)),
-            PopupMenuItem(
-              value: 'remove',
-              child: Text(t.remove, style: TextStyle(color: scheme.error)),
+      ),
+    );
+  }
+}
+
+/// "Have a WARP+ key?": applies one to a free account.
+class _PlusCard extends StatelessWidget {
+  const _PlusCard(this.target, {required this.onApply});
+  final Account target;
+  final void Function(Account) onApply;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = L.of(context);
+    final sig = Signal.of(context);
+    return Card(
+      color: sig.coral,
+      margin: const EdgeInsets.fromLTRB(20, 12, 20, 6),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              t.haveWarpPlusKey,
+              style: Theme.of(context).textTheme.headlineSmall?.copyWith(color: sig.onCoral, height: 1.1),
+            ),
+            const SizedBox(height: 6),
+            Text(t.warpPlusPromo(target.index), style: TextStyle(color: sig.onCoral, fontSize: 13)),
+            const SizedBox(height: 12),
+            FilledButton(
+              style: FilledButton.styleFrom(backgroundColor: const Color(0xFF161A1D), foregroundColor: Colors.white),
+              onPressed: () => onApply(target),
+              child: Text(t.applyWarpPlus),
             ),
           ],
         ),

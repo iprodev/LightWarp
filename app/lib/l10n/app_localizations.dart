@@ -481,7 +481,7 @@ abstract class L {
   /// No description provided for @noAccounts.
   ///
   /// In en, this message translates to:
-  /// **'No accounts yet. Tap Add to register or import one.'**
+  /// **'No accounts yet. Register one or import a file.'**
   String get noAccounts;
 
   /// No description provided for @registerNew.
@@ -1239,6 +1239,30 @@ abstract class L {
   /// In en, this message translates to:
   /// **'Asks for administrator permission when you connect.'**
   String get vpnNeedsAdmin;
+
+  /// No description provided for @accountsSummary.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} accounts · {plus} WARP+'**
+  String accountsSummary(int count, int plus);
+
+  /// No description provided for @haveWarpPlusKey.
+  ///
+  /// In en, this message translates to:
+  /// **'Have a WARP+ key?'**
+  String get haveWarpPlusKey;
+
+  /// No description provided for @warpPlusPromo.
+  ///
+  /// In en, this message translates to:
+  /// **'Put it on account #{n} for more speed and steadier tunnels.'**
+  String warpPlusPromo(int n);
+
+  /// No description provided for @settingsHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Changes apply when you tap Save'**
+  String get settingsHint;
 }
 
 class _LDelegate extends LocalizationsDelegate<L> {

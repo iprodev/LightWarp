@@ -216,7 +216,7 @@ class LRu extends L {
 
   @override
   String get noAccounts =>
-      'Аккаунтов пока нет. Нажмите «Добавить», чтобы зарегистрировать или импортировать.';
+      'Аккаунтов пока нет. Зарегистрируйте новый или импортируйте файл.';
 
   @override
   String get registerNew => 'Зарегистрировать новые';
@@ -642,4 +642,20 @@ class LRu extends L {
 
   @override
   String get vpnNeedsAdmin => 'При подключении запросит права администратора.';
+
+  @override
+  String accountsSummary(int count, int plus) {
+    return 'Аккаунтов: $count · WARP+: $plus';
+  }
+
+  @override
+  String get haveWarpPlusKey => 'Есть ключ WARP+?';
+
+  @override
+  String warpPlusPromo(int n) {
+    return 'Примените его к аккаунту #$n: больше скорости и стабильности.';
+  }
+
+  @override
+  String get settingsHint => 'Изменения применяются по кнопке «Сохранить»';
 }

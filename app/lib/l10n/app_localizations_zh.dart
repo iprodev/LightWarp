@@ -210,7 +210,7 @@ class LZh extends L {
   String get addAccounts => '添加';
 
   @override
-  String get noAccounts => '还没有账户。点“添加”注册或导入。';
+  String get noAccounts => '还没有账户。注册一个或导入文件。';
 
   @override
   String get registerNew => '注册新账户';
@@ -620,4 +620,20 @@ class LZh extends L {
 
   @override
   String get vpnNeedsAdmin => '连接时会请求管理员权限。';
+
+  @override
+  String accountsSummary(int count, int plus) {
+    return '$count 个账户 · $plus 个 WARP+';
+  }
+
+  @override
+  String get haveWarpPlusKey => '有 WARP+ 密钥吗？';
+
+  @override
+  String warpPlusPromo(int n) {
+    return '用在账户 #$n 上，速度更快、隧道更稳定。';
+  }
+
+  @override
+  String get settingsHint => '点击“保存”后生效';
 }

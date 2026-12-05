@@ -1,7 +1,9 @@
+import 'package:flutter/services.dart' show SystemUiOverlayStyle;
 import 'package:material_ui/material_ui.dart';
 
 import '../../l10n/app_localizations.dart';
 import '../state.dart';
+import '../theme.dart';
 import 'accounts.dart';
 import 'dashboard.dart';
 import 'servers.dart';
@@ -34,15 +36,22 @@ class _ShellState extends State<Shell> {
 
     final pages = [const DashboardPage(), const TunnelsPage(), const AccountsPage(), const SettingsPage()];
     final destinations = [
-      (Icons.space_dashboard_outlined, Icons.space_dashboard, t.tabHome),
+      (Icons.power_settings_new, Icons.power_settings_new, t.tabHome),
       (Icons.hub_outlined, Icons.hub, t.tabTunnels),
-      (Icons.badge_outlined, Icons.badge, t.tabAccounts),
+      (Icons.key_outlined, Icons.key, t.tabAccounts),
       (Icons.tune_outlined, Icons.tune, t.tabSettings),
     ];
 
     final body = IndexedStack(index: _tab, children: pages);
+    // On a phone the home screen's block starts under the bar: same color.
+    final sig = Signal.of(context);
+    final onHero = !wide && _tab == 0 && (state.isLocal || state.connected);
+    final heroColor = heroLit(state) ? sig.hero : sig.heroIdle;
     final appBar = AppBar(
-      title: _ServerTitle(),
+      backgroundColor: onHero ? heroColor : null,
+      foregroundColor: onHero ? sig.onHero : null,
+      systemOverlayStyle: onHero ? SystemUiOverlayStyle.light : null,
+      title: _ServerTitle(color: onHero ? sig.onHero : null),
       actions: [
         if (!state.connected && state.current != null)
           IconButton(tooltip: t.retry, onPressed: state.refresh, icon: const Icon(Icons.refresh)),
@@ -90,25 +99,42 @@ class _ShellState extends State<Shell> {
 
 /// The server name; tapping it switches servers.
 class _ServerTitle extends StatelessWidget {
+  const _ServerTitle({this.color});
+
+  /// Text and icon color (default: the theme's text color).
+  final Color? color;
+
   @override
   Widget build(BuildContext context) {
     final state = AppScope.of(context);
     final t = L.of(context);
     final s = state.current!;
     final name = s.local ? t.thisDevice : s.name;
-    return InkWell(
-      borderRadius: BorderRadius.circular(8),
-      onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const ServersPage())),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(s.local ? Icons.smartphone : Icons.dns_outlined, size: 20),
-            const SizedBox(width: 8),
-            Flexible(child: Text(name, overflow: TextOverflow.ellipsis)),
-            const Icon(Icons.arrow_drop_down),
-          ],
+    final fg = color ?? Theme.of(context).colorScheme.onSurface;
+    return Material(
+      color: Colors.transparent,
+      shape: StadiumBorder(side: BorderSide(color: fg.withValues(alpha: 0.35), width: 1.5)),
+      child: InkWell(
+        customBorder: const StadiumBorder(),
+        onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const ServersPage())),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(s.local ? Icons.smartphone : Icons.dns_outlined, size: 18, color: fg),
+              const SizedBox(width: 8),
+              Flexible(
+                child: Text(
+                  name,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 15, color: fg),
+                ),
+              ),
+              const SizedBox(width: 4),
+              Icon(Icons.expand_more, size: 18, color: fg),
+            ],
+          ),
         ),
       ),
     );

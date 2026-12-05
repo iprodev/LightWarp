@@ -215,7 +215,7 @@ class LCkb extends L {
 
   @override
   String get noAccounts =>
-      'هێشتا هیچ هەژمارێک نییە. بۆ تۆمارکردن یان هاوردەکردن «زیادکردن» دابگرە.';
+      'هێشتا هیچ ئەکاونتێک نییە. یەکێک تۆمار بکە یان فایلێک هاوردە بکە.';
 
   @override
   String get registerNew => 'تۆمارکردنی هەژماری نوێ';
@@ -642,4 +642,20 @@ class LCkb extends L {
   @override
   String get vpnNeedsAdmin =>
       'کاتی پەیوەستبوون ڕێگەپێدانی بەڕێوەبەر داوا دەکات.';
+
+  @override
+  String accountsSummary(int count, int plus) {
+    return '$count ئەکاونت · $plus WARP+';
+  }
+
+  @override
+  String get haveWarpPlusKey => 'کلیلی WARP+ ت هەیە؟';
+
+  @override
+  String warpPlusPromo(int n) {
+    return 'بیخە سەر ئەکاونتی #$n بۆ خێرایی و جێگیریی زیاتر.';
+  }
+
+  @override
+  String get settingsHint => 'گۆڕانکارییەکان بە «پاشەکەوت» جێبەجێ دەبن';
 }

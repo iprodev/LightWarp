@@ -165,7 +165,7 @@
   "@newAccountMessage": {},
   "addAccounts": "Add",
   "@addAccounts": {},
-  "noAccounts": "No accounts yet. Tap Add to register or import one.",
+  "noAccounts": "No accounts yet. Register one or import a file.",
   "@noAccounts": {},
   "registerNew": "Register new accounts",
   "@registerNew": {},
@@ -508,5 +508,28 @@
   "adminDenied": "Administrator permission was not given, so the VPN did not start. “System proxy” connects without it.",
   "@adminDenied": {},
   "vpnNeedsAdmin": "Asks for administrator permission when you connect.",
-  "@vpnNeedsAdmin": {}
+  "@vpnNeedsAdmin": {},
+  "accountsSummary": "{count} accounts · {plus} WARP+",
+  "@accountsSummary": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "plus": {
+        "type": "int"
+      }
+    }
+  },
+  "haveWarpPlusKey": "Have a WARP+ key?",
+  "@haveWarpPlusKey": {},
+  "warpPlusPromo": "Put it on account #{n} for more speed and steadier tunnels.",
+  "@warpPlusPromo": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "settingsHint": "Changes apply when you tap Save",
+  "@settingsHint": {}
 }
