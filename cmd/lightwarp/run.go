@@ -4,11 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"math"
 	"net/netip"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"runtime"
 	"runtime/debug"
 	"slices"
@@ -19,30 +21,33 @@ import (
 
 	"github.com/iprodev/LightWarp/internal/api"
 	"github.com/iprodev/LightWarp/internal/config"
+	"github.com/iprodev/LightWarp/internal/logbuf"
 	"github.com/iprodev/LightWarp/internal/netutil"
 	"github.com/iprodev/LightWarp/internal/pool"
 	"github.com/iprodev/LightWarp/internal/proxy"
 	"github.com/iprodev/LightWarp/internal/scanner"
+	"github.com/iprodev/LightWarp/internal/sysvpn"
+	"github.com/iprodev/LightWarp/internal/tun"
 	"github.com/iprodev/LightWarp/internal/version"
 	"github.com/iprodev/LightWarp/internal/warp"
 	"github.com/iprodev/LightWarp/internal/wg"
 )
 
-func cmdRun(args []string) error {
+func cmdRun(args []string) (err error) {
 	fs, cfgPath := flagSet("run")
 	count := fs.Int("n", 0, "number of tunnels (overrides config count)")
 	dataDir := fs.String("data", "", "data directory (overrides config data_dir)")
 	listen := fs.String("listen", "", "proxy listen IP (overrides config listen)")
+	vpnSocket := fs.String("vpn-socket", "", "unix socket on which the app hands over its VPN (TUN) device")
+	tunMode := fs.Bool("tun", false, "route this computer's traffic through the pool (TUN device; needs root/administrator)")
+	parentPID := fs.Int("parent-pid", 0, "stop when the process with this ID exits (the app that started LightWarp)")
+	logFile := fs.String("log-file", "", "also write the log to this file")
 	parse(fs, args)
 
 	path := findConfig(*cfgPath)
 	// load reads the file and applies the command-line overrides; a reload
 	// (SIGHUP) uses it again, so the overrides stay in force.
-	load := func() (*config.Config, error) {
-		cfg, err := config.Load(path)
-		if err != nil {
-			return nil, err
-		}
+	overrides := func(cfg *config.Config) (*config.Config, error) {
 		if *count > 0 {
 			cfg.Count = *count
 		}
@@ -54,6 +59,13 @@ func cmdRun(args []string) error {
 		}
 		return cfg, cfg.Validate()
 	}
+	load := func() (*config.Config, error) {
+		cfg, err := config.Load(path)
+		if err != nil {
+			return nil, err
+		}
+		return overrides(cfg)
+	}
 	cfg, err := load()
 	if err != nil {
 		return err
@@ -63,13 +75,35 @@ func cmdRun(args []string) error {
 	}
 	level := new(slog.LevelVar)
 	level.Set(parseLevel(cfg.LogLevel))
-	log := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: level}))
+	logs := logbuf.New(1000) // recent lines for the app (GET /api/logs)
+	var logOut io.Writer = os.Stderr
+	if *logFile != "" {
+		f, err := os.OpenFile(*logFile, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644)
+		if err != nil {
+			return fmt.Errorf("--log-file: %w", err)
+		}
+		defer f.Close()
+		if st, err := os.Stat(filepath.Dir(*logFile)); err == nil {
+			chownLike(*logFile, st) // readable and replaceable by the app's user
+		}
+		logOut = io.MultiWriter(os.Stderr, f)
+	}
+	log := slog.New(logs.Handler(slog.NewTextHandler(logOut, &slog.HandlerOptions{Level: level})))
 	slog.SetDefault(log)
 
 	shownPath := path
 	if shownPath == "" {
 		shownPath = "(built-in defaults)"
 	}
+	// The app reads the last line of --log-file to tell why an engine it
+	// cannot watch directly (one with administrator rights) stopped.
+	defer func() {
+		if err != nil {
+			log.Error("LightWarp stopped", "err", err)
+		} else {
+			log.Info("LightWarp stopped")
+		}
+	}()
 	log.Info("LightWarp starting", "version", version.Version, "config", shownPath, "tunnels", cfg.Count,
 		"transport", cfg.Tunnel.Transport, "data", cfg.DataDir)
 	if open := cfg.OpenListeners(); len(open) > 0 {
@@ -82,6 +116,18 @@ func cmdRun(args []string) error {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	ctx, shutdown := context.WithCancel(ctx)
+	defer shutdown()
+	if *parentPID > 0 {
+		go watchParent(ctx, *parentPID, log, shutdown)
+	}
+	if *tunMode {
+		// Before any tunnel opens its socket: those must keep using the
+		// real network once the VPN takes the default route.
+		if _, err := sysvpn.Pin(log, "lightwarp0", "LightWarp"); err != nil {
+			return err
+		}
+	}
 	mem := &memoryTuner{ctx: ctx, log: log}
 	mem.apply(cfg)
 
@@ -98,6 +144,32 @@ func cmdRun(args []string) error {
 		return err
 	}
 	defer p.Close()
+
+	if *tunMode {
+		vpn, err := sysvpn.Up(sysvpn.Options{StateDir: cfg.DataDir, Log: log})
+		if err != nil {
+			return err
+		}
+		defer vpn.Close()
+		st, err := tun.Start(vpn.Device, tun.Options{Pick: p.Picker(), Idle: p.IdleTimeout, Log: log})
+		if err != nil {
+			return err
+		}
+		p.SetVPN(st)
+		defer st.Close()
+		beforeRestart = func() { _ = st.Close(); _ = vpn.Close() }
+		go func() {
+			select {
+			case <-st.Done():
+				if err := st.Err(); err != nil {
+					log.Error("VPN device failed; stopping", "err", err)
+					shutdown()
+				}
+			case <-ctx.Done():
+			}
+		}()
+		log.Info("VPN on: this computer's traffic goes through the pool", "device", vpn.Name)
+	}
 
 	var srv *api.Server
 	var apiBans *proxy.Guard
@@ -142,12 +214,36 @@ func cmdRun(args []string) error {
 	if cfg.API.Listen != "" {
 		apiBans = proxy.NewGuard(apiBanSettings(cfg))
 		srv = &api.Server{Pool: p, Token: cfg.API.Token, Log: log, Auth: [2]string{cfg.Auth.Username, cfg.Auth.Password},
-			Pprof: cfg.API.Pprof, PublicHost: cfg.PublicHost, Bans: apiBans, Reload: reload}
+			Pprof: cfg.API.Pprof, PublicHost: cfg.PublicHost, Bans: apiBans, Reload: reload, Shutdown: shutdown}
+		srv.Manage = &manager{
+			pool: p, store: store, path: path, reload: reload, logs: logs, started: time.Now(), restart: restartSelf(),
+			load: func(data []byte) (*config.Config, error) {
+				c, err := config.Parse(data)
+				if err != nil {
+					return nil, err
+				}
+				return overrides(c)
+			},
+		}
+		scheme := "http"
+		if cfg.API.TLS {
+			cert, err := api.LoadOrCreateCert(cfg.DataDir)
+			if err != nil {
+				return err
+			}
+			srv.TLS, scheme = &cert, "https"
+			log.Info("management API uses TLS", "fingerprint", api.Fingerprint(cert.Certificate[0]))
+		}
 		if err := srv.Start(cfg.API.Listen); err != nil {
 			return fmt.Errorf("api: %w", err)
 		}
 		defer srv.Close()
-		log.Info("management API listening", "addr", cfg.API.Listen)
+		log.Info("management API listening", "addr", cfg.API.Listen, "scheme", scheme)
+	}
+	if *vpnSocket != "" {
+		if err := serveVPN(ctx, *vpnSocket, p, log); err != nil {
+			return err
+		}
 	}
 	if cfg.Pool.Socks != "" {
 		log.Info("rotating SOCKS5 proxy", "addr", cfg.Pool.Socks, "strategy", cfg.Pool.Strategy)

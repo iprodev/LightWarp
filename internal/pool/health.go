@@ -15,6 +15,7 @@ import (
 
 	"github.com/iprodev/LightWarp/internal/netutil"
 	"github.com/iprodev/LightWarp/internal/safe"
+	"github.com/iprodev/LightWarp/internal/tun"
 	"github.com/iprodev/LightWarp/internal/version"
 	"github.com/iprodev/LightWarp/internal/warp"
 )
@@ -395,6 +396,7 @@ type Status struct {
 	PoolSocks  string       `json:"pool_socks,omitempty"`
 	PoolHTTP   string       `json:"pool_http,omitempty"`
 	Strategy   string       `json:"strategy"`
+	VPN        *tun.Stats   `json:"vpn,omitempty"` // the app's VPN, while connected
 	Slots      []SlotStatus `json:"slots"`
 }
 
@@ -432,5 +434,9 @@ func (p *Pool) Status() Status {
 	st.UniqueIPs = len(ips)
 	markDuplicates(st.Slots)
 	st.UniqueMode = cfg.UniqueIP.Enabled
+	if t := p.vpn.Load(); t != nil {
+		vs := t.Stats()
+		st.VPN = &vs
+	}
 	return st
 }

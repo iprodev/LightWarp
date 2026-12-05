@@ -5,6 +5,7 @@
 #   curl -fsSL https://raw.githubusercontent.com/iprodev/LightWarp/main/install.sh | sudo bash
 #   sudo bash install.sh --count 12 --listen 0.0.0.0 --user me --pass secret
 #   sudo bash install.sh --count 12 --listen 0.0.0.0   (a password is generated)
+#   sudo bash install.sh --app       (manage this server from the LightWarp app)
 #   sudo bash install.sh --uninstall [--purge]
 set -euo pipefail
 
@@ -28,6 +29,8 @@ LOCAL_BIN=""
 UNINSTALL=0
 PURGE=0
 TUNE_SYSCTL=1
+APP=0
+APP_PORT=9090
 
 c_green=$'\033[32m'; c_yellow=$'\033[33m'; c_red=$'\033[31m'; c_off=$'\033[0m'
 info() { echo "${c_green}==>${c_off} $*"; }
@@ -48,6 +51,10 @@ Usage: install.sh [options]
   --binary PATH      install a local binary instead of downloading
   --no-sysctl        do not raise the kernel's UDP buffer limits (net.core.rmem_max
                      and wmem_max; small buffers drop bursts and slow transfers)
+  --app              let the LightWarp app manage this server over the Internet:
+                     the API listens on 0.0.0.0:${APP_PORT} with TLS and a token, and the
+                     installer prints the link to paste into the app
+  --app-port N       API port for --app (default ${APP_PORT})
   --uninstall        remove the service and binary (keeps ${DATA_DIR})
   --purge            with --uninstall: also delete config and accounts
   -y, --yes          accepted for compatibility (the installer never prompts)
@@ -65,6 +72,8 @@ while [ $# -gt 0 ]; do
     --version) VERSION="$2"; shift 2 ;;
     --binary) LOCAL_BIN="$2"; shift 2 ;;
     --no-sysctl) TUNE_SYSCTL=0; shift ;;
+    --app) APP=1; shift ;;
+    --app-port) APP_PORT="$2"; APP=1; shift 2 ;;
     --uninstall) UNINSTALL=1; shift ;;
     --purge) PURGE=1; shift ;;
     -y|--yes) shift ;;
@@ -170,10 +179,13 @@ if ! id lightwarp >/dev/null 2>&1; then
     || useradd -r -d "$DATA_DIR" -s /sbin/nologin lightwarp
 fi
 install -d -m 0750 -o lightwarp -g lightwarp "$DATA_DIR"
-install -d -m 0755 "$CONF_DIR"
+# The service may rewrite its config (settings changed in the app), so the
+# directory and the file are writable for the lightwarp group.
+install -d -m 0770 -o root -g lightwarp "$CONF_DIR"
 
 if [ -f "$CONF_DIR/config.yaml" ]; then
   info "keeping existing ${CONF_DIR}/config.yaml"
+  chgrp lightwarp "$CONF_DIR/config.yaml"; chmod 0660 "$CONF_DIR/config.yaml"
 else
   POOL_SOCKS="${LISTEN}:$((SOCKS_BASE - 1))"
   POOL_HTTP="${LISTEN}:$((SOCKS_BASE + 999))"
@@ -188,11 +200,22 @@ else
     -e "s#^  password: \"\"#  password: \"${AUTH_PASS}\"#" \
     -e "s#^allow_open_proxy: false#allow_open_proxy: $([ "$OPEN" -eq 1 ] && echo true || echo false)#" \
     > "$CONF_DIR/config.yaml"
-  chown root:lightwarp "$CONF_DIR/config.yaml"; chmod 0640 "$CONF_DIR/config.yaml"
+  chown root:lightwarp "$CONF_DIR/config.yaml"; chmod 0660 "$CONF_DIR/config.yaml"
   info "wrote ${CONF_DIR}/config.yaml (${COUNT} tunnels, SOCKS5 ${LISTEN}:${SOCKS_BASE}+, pool ${POOL_SOCKS})"
   if [ "$OPEN" -eq 1 ] && ! is_local "$LISTEN"; then
     warn "proxies listen on ${LISTEN} without a password (--open); make sure a firewall protects the ports"
   fi
+fi
+
+if [ "$APP" -eq 1 ]; then
+  [[ "$APP_PORT" =~ ^[0-9]+$ ]] && [ "$APP_PORT" -ge 1 ] && [ "$APP_PORT" -le 65535 ] || die "--app-port must be a port number"
+  APP_TOKEN="$("$BIN" config get -c "$CONF_DIR/config.yaml" api.token 2>/dev/null || true)"
+  if [ -z "$APP_TOKEN" ]; then
+    APP_TOKEN="$(LC_ALL=C tr -dc 'A-Za-z0-9' </dev/urandom | head -c 32 || true)"
+  fi
+  "$BIN" config set -c "$CONF_DIR/config.yaml" "api.listen=0.0.0.0:${APP_PORT}" api.tls=true "api.token=${APP_TOKEN}" >/dev/null \
+    || die "could not enable the API for the app in ${CONF_DIR}/config.yaml"
+  info "API for the app: 0.0.0.0:${APP_PORT} (TLS, token in ${CONF_DIR}/config.yaml)"
 fi
 
 # The kernel's default UDP buffers (~208 KiB) overflow on bursts of WireGuard
@@ -250,7 +273,7 @@ RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
 RestrictNamespaces=yes
 LockPersonality=yes
 MemoryDenyWriteExecute=yes
-ReadWritePaths=${DATA_DIR}
+ReadWritePaths=${DATA_DIR} ${CONF_DIR}
 CapabilityBoundingSet=
 AmbientCapabilities=
 
@@ -275,6 +298,23 @@ if [ "$GENERATED" -eq 1 ]; then
     password: ${AUTH_PASS}
   (stored in ${CONF_DIR}/config.yaml; "lightwarp export" prints ready-to-use URLs)
 EOF
+fi
+if [ "$APP" -eq 1 ]; then
+  LINK="$("$BIN" link -c "$CONF_DIR/config.yaml" 2>/dev/null || true)"
+  if [ -n "$LINK" ]; then
+    cat <<EOF
+
+  Add this server to the LightWarp app (Servers > Add > paste the link):
+
+    ${LINK}
+
+  Keep the link private: it gives full control over this server.
+  TCP port ${APP_PORT} must be open in the firewall (e.g. ufw allow ${APP_PORT}/tcp).
+  Print it again any time with: sudo lightwarp link
+EOF
+  else
+    warn "could not build the app link yet; run: sudo lightwarp link"
+  fi
 fi
 cat <<EOF
 

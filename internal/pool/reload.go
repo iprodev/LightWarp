@@ -15,7 +15,8 @@ import (
 // settings apply at once. Tunnel settings (transport, MTU, DNS, ...) apply
 // by rebuilding the tunnels one after the other. What needs new listeners
 // or another number of tunnels (data_dir, count, listen addresses, ports,
-// api.listen) keeps its running value; those keys are returned in restart.
+// api.listen, api.tls) keeps its running value; those keys are returned in
+// restart.
 //
 // A configuration that would expose a proxy without a password is refused
 // and nothing changes.
@@ -37,6 +38,7 @@ func (p *Pool) Reload(next *config.Config) (changed, restart []string, err error
 	keep("pool.http", n.Pool.HTTP != old.Pool.HTTP, func() { n.Pool.HTTP = old.Pool.HTTP })
 	keep("api.listen", n.API.Listen != old.API.Listen, func() { n.API.Listen = old.API.Listen })
 	keep("api.pprof", n.API.Pprof != old.API.Pprof, func() { n.API.Pprof = old.API.Pprof })
+	keep("api.tls", n.API.TLS != old.API.TLS, func() { n.API.TLS = old.API.TLS })
 	if err := n.CheckExposure(); err != nil {
 		return nil, nil, err
 	}

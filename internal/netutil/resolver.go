@@ -16,7 +16,7 @@ var BootstrapDNS = []string{"1.1.1.1:53", "8.8.8.8:53", "9.9.9.9:53"}
 var fallbackResolver = &net.Resolver{
 	PreferGo: true,
 	Dial: func(ctx context.Context, network, _ string) (net.Conn, error) {
-		var d net.Dialer
+		d := Dialer()
 		var lastErr error
 		for _, srv := range BootstrapDNS {
 			c, err := d.DialContext(ctx, network, srv)
@@ -102,7 +102,7 @@ func DialDirect(ctx context.Context, network, address string) (net.Conn, error) 
 	if err != nil {
 		return nil, err
 	}
-	var d net.Dialer
+	d := Dialer()
 	if _, err := netip.ParseAddr(host); err == nil {
 		return d.DialContext(ctx, network, address)
 	}
@@ -133,7 +133,7 @@ func unmapAll(in []netip.Addr) []netip.Addr {
 func OutboundIP() (netip.Addr, error) {
 	var lastErr error
 	for _, target := range []string{"1.1.1.1:53", "[2606:4700:4700::1111]:53"} {
-		c, err := net.Dial("udp", target)
+		c, err := Dialer().Dial("udp", target)
 		if err != nil {
 			lastErr = err
 			continue
@@ -153,11 +153,11 @@ func OutboundIP() (netip.Addr, error) {
 // HostFamilies reports whether the host has an IPv4 and/or IPv6 route to the
 // Internet (checked without sending packets).
 func HostFamilies() (v4, v6 bool) {
-	if c, err := net.Dial("udp4", "1.1.1.1:53"); err == nil {
+	if c, err := Dialer().Dial("udp4", "1.1.1.1:53"); err == nil {
 		c.Close()
 		v4 = true
 	}
-	if c, err := net.Dial("udp6", "[2606:4700:4700::1111]:53"); err == nil {
+	if c, err := Dialer().Dial("udp6", "[2606:4700:4700::1111]:53"); err == nil {
 		c.Close()
 		v6 = true
 	}

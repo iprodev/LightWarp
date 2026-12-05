@@ -27,6 +27,12 @@ func ImportFile(ctx context.Context, path string, client *Client) ([]*Account, e
 	if err != nil {
 		return nil, err
 	}
+	return ImportData(ctx, data, client)
+}
+
+// ImportData reads accounts from the contents of a file in one of the
+// formats ImportFile accepts.
+func ImportData(ctx context.Context, data []byte, client *Client) ([]*Account, error) {
 	trimmed := bytes.TrimSpace(data)
 	switch {
 	case bytes.HasPrefix(trimmed, []byte("{")) && bytes.Contains(trimmed, []byte(`"endpoint_pub_key"`)):

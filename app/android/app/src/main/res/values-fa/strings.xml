@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">LightWarp</string>
+    <string name="channel_name">اتصال</string>
+    <string name="state_connected">متصل: این دستگاه از WARP استفاده می‌کند</string>
+    <string name="state_connecting">در حال اتصال…</string>
+    <string name="state_proxy">پروکسی روشن است</string>
+    <string name="action_stop">توقف</string>
+</resources>

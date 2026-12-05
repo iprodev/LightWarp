@@ -1,0 +1,104 @@
+name: App CI
+
+on:
+  push:
+    branches: [main]
+    paths: ["app/**", "cmd/**", "internal/**", "third_party/**", "go.mod", "go.sum", ".github/workflows/app-*.yml"]
+  pull_request:
+    paths: ["app/**", "cmd/**", "internal/**", "third_party/**", "go.mod", "go.sum", ".github/workflows/app-*.yml"]
+
+permissions:
+  contents: read
+
+env:
+  FLUTTER_VERSION: "3.50.2"
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - name: format (generated texts in lib/l10n excepted)
+        run: dart format --output=none --set-exit-if-changed -l 120 $(find lib test -name '*.dart' -not -path 'lib/l10n/*')
+      - run: flutter analyze
+      - name: engine for the contract test
+        run: tool/build_engine.sh linux
+      - run: flutter test
+
+  # The desktop VPN against a real TUN device (needs root).
+  vpn:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: build the tests
+        run: |
+          go test -c -o vpn.test ./cmd/lightwarp
+          go test -c -o netutil.test ./internal/netutil
+      - name: run as root
+        run: |
+          sudo ./vpn.test -test.v -test.run 'TestSystemVPN|TestVPNSocket' | tee vpn.txt
+          sudo ./netutil.test -test.v -test.run 'TestPinnedSockets' | tee -a vpn.txt
+          grep -q -- '--- PASS: TestSystemVPN' vpn.txt
+          grep -q -- '--- PASS: TestPinnedSockets' vpn.txt
+
+  build:
+    needs: test
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {name: android, os: ubuntu-latest}
+          - {name: linux, os: ubuntu-latest}
+          - {name: windows, os: windows-latest}
+          - {name: macos, os: macos-latest}
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-java@v4
+        if: matrix.name == 'android'
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      - name: Linux build tools
+        if: matrix.name == 'linux'
+        run: sudo apt-get update -q && sudo apt-get install -y -q ninja-build libgtk-3-dev
+      - name: engine
+        run: tool/build_engine.sh ${{ matrix.name }}
+      - name: build
+        run: tool/package.sh ${{ matrix.name }} ci
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lightwarp-app-${{ matrix.name }}
+          path: app/dist/*
+          retention-days: 7

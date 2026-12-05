@@ -221,3 +221,49 @@ func TestReloadEndpoint(t *testing.T) {
 		t.Fatalf("export after update: %d %s", code, body)
 	}
 }
+
+func TestShutdownEndpoint(t *testing.T) {
+	stopped := make(chan struct{})
+	srv := &Server{Pool: &fakeBackend{st: exposedStatus()}, Token: "t", Shutdown: func() { close(stopped) }}
+	base := start(t, srv)
+	post := func(token string) int {
+		req, _ := http.NewRequest("POST", base+"/api/shutdown", nil)
+		if token != "" {
+			req.Header.Set("Authorization", "Bearer "+token)
+		}
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		return resp.StatusCode
+	}
+	if code := post(""); code != http.StatusUnauthorized {
+		t.Fatalf("without token: %d", code)
+	}
+	select {
+	case <-stopped:
+		t.Fatal("stopped without a token")
+	case <-time.After(300 * time.Millisecond):
+	}
+	if code := post("t"); code != http.StatusAccepted {
+		t.Fatalf("shutdown: %d", code)
+	}
+	select {
+	case <-stopped:
+	case <-time.After(2 * time.Second):
+		t.Fatal("Shutdown was not called")
+	}
+	// Without the hook there is no such endpoint.
+	other := start(t, &Server{Pool: &fakeBackend{st: exposedStatus()}, Token: "t"})
+	req, _ := http.NewRequest("POST", other+"/api/shutdown", nil)
+	req.Header.Set("Authorization", "Bearer t")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusNotFound && resp.StatusCode != http.StatusMethodNotAllowed {
+		t.Fatalf("shutdown without hook: %d", resp.StatusCode)
+	}
+}

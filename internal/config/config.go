@@ -152,6 +152,9 @@ type APIConfig struct {
 	Listen string `yaml:"listen"`
 	Token  string `yaml:"token"`
 	Pprof  bool   `yaml:"pprof"`
+	// TLS serves the API over HTTPS with a self-signed certificate kept in
+	// the data directory; clients pin its SHA-256 fingerprint.
+	TLS bool `yaml:"tls"`
 }
 
 type WarpConfig struct {
@@ -259,18 +262,28 @@ func Default() *Config {
 // Load reads a YAML file on top of the defaults. An empty path returns the
 // defaults.
 func Load(path string) (*Config, error) {
-	c := Default()
 	if path == "" {
+		c := Default()
 		return c, c.Validate()
 	}
 	b, err := os.ReadFile(path)
 	if err != nil {
 		return nil, err
 	}
-	dec := yaml.NewDecoder(strings.NewReader(string(b)))
+	c, err := Parse(b)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	return c, nil
+}
+
+// Parse reads YAML on top of the defaults and validates the result.
+func Parse(data []byte) (*Config, error) {
+	c := Default()
+	dec := yaml.NewDecoder(strings.NewReader(string(data)))
 	dec.KnownFields(true)
 	if err := dec.Decode(c); err != nil && !errors.Is(err, io.EOF) {
-		return nil, fmt.Errorf("%s: %w", path, err)
+		return nil, err
 	}
 	return c, c.Validate()
 }
@@ -480,6 +493,7 @@ api:
   listen: 127.0.0.1:9090  # REST API + /metrics; "" disables (status/test/export need it)
   token: ""               # optional bearer token
   pprof: false            # expose /debug/pprof (memory profiling) behind the token
+  tls: false              # HTTPS with a self-signed certificate (for the app over the Internet)
 
 warp:
   auto_register: true     # create missing accounts automatically

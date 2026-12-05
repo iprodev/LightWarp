@@ -26,6 +26,7 @@ import (
 	"github.com/quic-go/quic-go"
 	"github.com/quic-go/quic-go/quicvarint"
 
+	"github.com/iprodev/LightWarp/internal/netutil"
 	"github.com/iprodev/LightWarp/internal/safe"
 	"github.com/iprodev/LightWarp/internal/wg"
 )
@@ -433,7 +434,7 @@ func (t *Tunnel) connect(ctx context.Context, ep netip.AddrPort) (*session, erro
 	if ep.Addr().Is6() {
 		network = "udp6"
 	}
-	udp, err := net.ListenUDP(network, nil)
+	udp, err := netutil.ListenUDP(network, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -520,7 +521,7 @@ func Probe(ctx context.Context, ep netip.AddrPort, sni string) (time.Duration, e
 	if ep.Addr().Is6() {
 		network = "udp6"
 	}
-	udp, err := net.ListenUDP(network, nil)
+	udp, err := netutil.ListenUDP(network, nil)
 	if err != nil {
 		return 0, err
 	}

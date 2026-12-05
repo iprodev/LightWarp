@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">LightWarp</string>
+    <string name="channel_name">连接</string>
+    <string name="state_connected">已连接：本设备通过 WARP 上网</string>
+    <string name="state_connecting">正在连接…</string>
+    <string name="state_proxy">代理运行中</string>
+    <string name="action_stop">停止</string>
+</resources>

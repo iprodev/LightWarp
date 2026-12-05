@@ -40,6 +40,7 @@ api:
   listen: 127.0.0.1:9090  # REST API + /metrics; "" disables (status/test/export need it)
   token: ""               # optional bearer token
   pprof: false            # expose /debug/pprof (memory profiling) behind the token
+  tls: false              # HTTPS with a self-signed certificate (for the app over the Internet)
 
 warp:
   auto_register: true     # create missing accounts automatically

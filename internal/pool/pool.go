@@ -21,6 +21,7 @@ import (
 	"github.com/iprodev/LightWarp/internal/netutil"
 	"github.com/iprodev/LightWarp/internal/proxy"
 	"github.com/iprodev/LightWarp/internal/safe"
+	"github.com/iprodev/LightWarp/internal/tun"
 	"github.com/iprodev/LightWarp/internal/warp"
 	"github.com/iprodev/LightWarp/internal/wg"
 )
@@ -83,6 +84,7 @@ type Pool struct {
 
 	rr        atomic.Uint64
 	failovers atomic.Uint64
+	vpn       atomic.Pointer[tun.Stack]
 	uniqMu    sync.Mutex
 	// budgetMu guards uniqueRegs, the registrations unique_ip made in the
 	// last hour.
@@ -595,6 +597,30 @@ func (p *Pool) apiCall(ctx context.Context, fn func(*warp.Client) error) error {
 
 // register creates a new account.
 func (p *Pool) register(ctx context.Context) (*warp.Account, error) {
+	return p.registerWith(ctx, p.conf().Warp.License)
+}
+
+// RegisterAccount creates a WARP account, directly or through a healthy
+// tunnel when the API is blocked, applies license (warp.license when
+// empty) and stores it; the pool uses it as a spare.
+func (p *Pool) RegisterAccount(ctx context.Context, license string) (*warp.Account, error) {
+	if license == "" {
+		license = p.conf().Warp.License
+	}
+	a, err := p.registerWith(ctx, license)
+	if err != nil {
+		return nil, err
+	}
+	return a, p.store.Add(a)
+}
+
+// WarpAPI calls the WARP API directly, or through a healthy tunnel when the
+// direct call fails.
+func (p *Pool) WarpAPI(ctx context.Context, fn func(*warp.Client) error) error {
+	return p.apiCall(ctx, fn)
+}
+
+func (p *Pool) registerWith(ctx context.Context, license string) (*warp.Account, error) {
 	p.regMu.Lock()
 	defer p.regMu.Unlock()
 	var acc *warp.Account
@@ -605,7 +631,7 @@ func (p *Pool) register(ctx context.Context) (*warp.Account, error) {
 		if err != nil {
 			return err
 		}
-		if lic := p.conf().Warp.License; lic != "" {
+		if lic := license; lic != "" {
 			if err := c.ApplyLicense(rctx, a, lic); err != nil {
 				p.log.Warn("could not apply WARP+ license", "account", a.Short(), "err", err)
 			}
@@ -688,6 +714,19 @@ func (p *Pool) registerMissing() {
 }
 
 // --- picking -------------------------------------------------------------------
+
+// Picker returns the rotating pool's picker, for front-ends outside this
+// package (the TUN device of the app's VPN).
+func (p *Pool) Picker() proxy.Picker { return p.poolPicker }
+
+// IdleTimeout is the current proxy.idle_timeout.
+func (p *Pool) IdleTimeout() time.Duration { return p.guard.Settings().IdleTimeout }
+
+// SetVPN reports a running TUN device in Status.
+func (p *Pool) SetVPN(t *tun.Stack) { p.vpn.Store(t) }
+
+// ClearVPN removes t from Status unless another device replaced it.
+func (p *Pool) ClearVPN(t *tun.Stack) { p.vpn.CompareAndSwap(t, nil) }
 
 func (p *Pool) slotPicker(s *Slot) proxy.Picker {
 	return func(net.Addr) (proxy.Dialer, func(), error) {

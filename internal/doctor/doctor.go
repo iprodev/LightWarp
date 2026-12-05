@@ -243,8 +243,7 @@ func checkClock(ctx context.Context, o Options) Result {
 
 // ntpOffset asks an SNTP server (RFC 4330) how far the local clock is off.
 func ntpOffset(ctx context.Context, server string) (time.Duration, string, error) {
-	var d net.Dialer
-	c, err := d.DialContext(ctx, "udp", server)
+	c, err := netutil.Dialer().DialContext(ctx, "udp", server)
 	if err != nil {
 		return 0, "", err
 	}
@@ -285,7 +284,11 @@ func httpDateOffset(ctx context.Context, url string) (time.Duration, error) {
 	if err != nil {
 		return 0, err
 	}
-	hc := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	hc := &http.Client{
+		Transport:     &http.Transport{DialContext: netutil.Dialer().DialContext, Proxy: nil},
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
+	defer hc.CloseIdleConnections()
 	t1 := time.Now()
 	resp, err := hc.Do(req)
 	if err != nil {

@@ -39,6 +39,12 @@ Commands:
                            QUIC/MASQUE, the WARP API and the running service
   config                   print a commented sample configuration
   config check             validate the config file (also the open-proxy rule)
+  config get KEY           print one setting, e.g. api.token
+  config set KEY=VALUE...  change settings in the file (comments are kept)
+  link [--host HOST]       print the link that adds this server to the LightWarp app
+  sysproxy on --http ADDR [--socks ADDR] | off | status
+                           point the desktop's system proxy at LightWarp and
+                           put the previous settings back (used by the app)
   version                  print the version
 
 Global flags (accepted by every command):
@@ -74,6 +80,8 @@ func main() {
 		err = cmdStatus(args)
 	case "test":
 		err = cmdTest(args)
+	case "sysproxy":
+		err = cmdSysproxy(args)
 	case "export":
 		err = cmdExport(args)
 	case "rotate", "replace":
@@ -82,6 +90,8 @@ func main() {
 		err = cmdReload(args)
 	case "doctor":
 		err = cmdDoctor(args)
+	case "link":
+		err = cmdLink(args)
 	case "config":
 		err = cmdConfig(args)
 	case "version", "-v", "--version":
@@ -158,9 +168,17 @@ func loadConfig(path string) (*config.Config, error) {
 // cmdConfig prints the sample configuration or, with "check", validates a
 // config file the way `run` would.
 func cmdConfig(args []string) error {
+	if len(args) > 0 {
+		switch args[0] {
+		case "get":
+			return cmdConfigGet(args[1:])
+		case "set":
+			return cmdConfigSet(args[1:])
+		}
+	}
 	if len(args) == 0 || args[0] != "check" {
 		if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
-			return fmt.Errorf("unknown config subcommand %q (use: lightwarp config [check])", args[0])
+			return fmt.Errorf("unknown config subcommand %q (use: lightwarp config [check|get|set])", args[0])
 		}
 		fmt.Print(config.Sample)
 		return nil

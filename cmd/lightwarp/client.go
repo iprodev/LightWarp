@@ -1,6 +1,7 @@
 package main
 
 import (
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -24,6 +25,8 @@ type apiClient struct {
 	base  string
 	token string
 	hc    *http.Client
+	tls   bool   // api.tls: HTTPS with a self-signed certificate
+	pin   string // its SHA-256 fingerprint; "" when the data directory is not readable
 }
 
 func newAPIClient(args []string, name string, extra ...func(*flag.FlagSet)) (*apiClient, []string, error) {
@@ -54,13 +57,57 @@ func newAPIClient(args []string, name string, extra ...func(*flag.FlagSet)) (*ap
 	if a.base == "" {
 		return nil, nil, errors.New("api.listen is empty; enable the API to use this command")
 	}
-	a.base = apiURL(a.base)
+	a.base = a.url(a.base)
+	if err := a.secure(); err != nil {
+		return nil, nil, err
+	}
 	return a, pos, nil
 }
 
 // apiClientFor talks to the API configured in cfg.
 func apiClientFor(cfg *config.Config) *apiClient {
-	return &apiClient{base: cfg.API.Listen, token: cfg.API.Token, hc: &http.Client{Timeout: 2 * time.Minute}}
+	c := &apiClient{base: cfg.API.Listen, token: cfg.API.Token, hc: &http.Client{Timeout: 2 * time.Minute}, tls: cfg.API.TLS}
+	if c.tls {
+		c.pin, _ = api.CertFingerprint(cfg.DataDir)
+	}
+	return c
+}
+
+// url turns api.listen into the URL to call.
+func (a *apiClient) url(listen string) string {
+	u := apiURL(listen)
+	if a.tls && strings.HasPrefix(u, "http://") && !strings.Contains(listen, "://") {
+		u = "https://" + strings.TrimPrefix(u, "http://")
+	}
+	return u
+}
+
+// secure pins the API certificate for https URLs. Without the fingerprint
+// (the data directory is not readable) only loopback is accepted.
+func (a *apiClient) secure() error {
+	if !strings.HasPrefix(a.base, "https://") {
+		return nil
+	}
+	u, err := url.Parse(a.base)
+	if err != nil {
+		return err
+	}
+	if a.pin == "" {
+		if ip := net.ParseIP(u.Hostname()); !(u.Hostname() == "localhost" || ip != nil && ip.IsLoopback()) {
+			return errors.New("cannot check the API certificate: the data directory is not readable (use sudo)")
+		}
+	}
+	pin := a.pin
+	a.hc.Transport = &http.Transport{TLSClientConfig: &tls.Config{
+		InsecureSkipVerify: true, // self-signed; pinned below
+		VerifyConnection: func(cs tls.ConnectionState) error {
+			if pin == "" || len(cs.PeerCertificates) > 0 && api.Fingerprint(cs.PeerCertificates[0].Raw) == pin {
+				return nil
+			}
+			return errors.New("the API certificate does not match " + api.CertFile)
+		},
+	}}
+	return nil
 }
 
 // apiURL turns api.listen into a URL; 0.0.0.0/:: (Docker) is reached on
