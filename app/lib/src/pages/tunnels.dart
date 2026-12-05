@@ -35,6 +35,14 @@ class _TunnelsPageState extends State<TunnelsPage> {
     final state = AppScope.of(context);
     final t = L.of(context);
     final st = state.status;
+    if (st == null && state.localOff) {
+      return ListView(
+        children: [
+          PageHeader(title: t.tabTunnels),
+          const EngineOff(),
+        ],
+      );
+    }
     if (st == null) {
       return ErrorView(
         message: state.error.isEmpty ? t.connecting : t.cannotReach(state.error),

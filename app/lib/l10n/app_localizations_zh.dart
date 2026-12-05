@@ -636,4 +636,14 @@ class LZh extends L {
 
   @override
   String get settingsHint => '点击“保存”后生效';
+
+  @override
+  String get engineOffTitle => 'LightWarp 未运行';
+
+  @override
+  String get engineOffHint =>
+      '账户、隧道和设置都在 LightWarp 中。启动它即可查看；在你点击“连接”之前，VPN 保持关闭。';
+
+  @override
+  String get startLightWarp => '启动 LightWarp';
 }

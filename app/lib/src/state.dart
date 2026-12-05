@@ -59,6 +59,10 @@ class AppState extends ChangeNotifier {
   bool get connected => status != null && error.isEmpty;
   Server? get localServer => servers.where((s) => s.local).firstOrNull;
 
+  /// The engine on this device is selected but not running: pages that need
+  /// its API offer to start it instead of showing a network error.
+  bool get localOff => isLocal && !connected && engineState != EngineState.running;
+
   /// The state of the big Connect button. It reads "connected" only once
   /// a tunnel works; before that the button keeps spinning.
   VpnState get link {

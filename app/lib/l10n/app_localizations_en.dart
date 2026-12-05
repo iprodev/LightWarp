@@ -656,4 +656,14 @@ class LEn extends L {
 
   @override
   String get settingsHint => 'Changes apply when you tap Save';
+
+  @override
+  String get engineOffTitle => 'LightWarp is off';
+
+  @override
+  String get engineOffHint =>
+      'Accounts, tunnels and settings live in LightWarp itself. Start it to see them; the VPN stays off until you tap Connect.';
+
+  @override
+  String get startLightWarp => 'Start LightWarp';
 }

@@ -1263,6 +1263,24 @@ abstract class L {
   /// In en, this message translates to:
   /// **'Changes apply when you tap Save'**
   String get settingsHint;
+
+  /// No description provided for @engineOffTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'LightWarp is off'**
+  String get engineOffTitle;
+
+  /// No description provided for @engineOffHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Accounts, tunnels and settings live in LightWarp itself. Start it to see them; the VPN stays off until you tap Connect.'**
+  String get engineOffHint;
+
+  /// No description provided for @startLightWarp.
+  ///
+  /// In en, this message translates to:
+  /// **'Start LightWarp'**
+  String get startLightWarp;
 }
 
 class _LDelegate extends LocalizationsDelegate<L> {

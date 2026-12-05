@@ -656,4 +656,14 @@ class LFa extends L {
 
   @override
   String get settingsHint => 'تغییرها با «ذخیره» اعمال می‌شوند';
+
+  @override
+  String get engineOffTitle => 'LightWarp خاموش است';
+
+  @override
+  String get engineOffHint =>
+      'اکانت‌ها، تونل‌ها و تنظیمات داخل خود LightWarp هستند. برای دیدنشان آن را روشن کنید؛ VPN تا وقتی «اتصال» را نزنید خاموش می‌ماند.';
+
+  @override
+  String get startLightWarp => 'روشن کردن LightWarp';
 }

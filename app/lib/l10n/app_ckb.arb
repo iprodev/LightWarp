@@ -193,5 +193,8 @@
   "accountsSummary": "{count} ئەکاونت · {plus} WARP+",
   "haveWarpPlusKey": "کلیلی WARP+ ت هەیە؟",
   "warpPlusPromo": "بیخە سەر ئەکاونتی #{n} بۆ خێرایی و جێگیریی زیاتر.",
-  "settingsHint": "گۆڕانکارییەکان بە «پاشەکەوت» جێبەجێ دەبن"
+  "settingsHint": "گۆڕانکارییەکان بە «پاشەکەوت» جێبەجێ دەبن",
+  "engineOffTitle": "LightWarp ڕاگیراوە",
+  "engineOffHint": "هەژمار، تونێل و ڕێکخستنەکان لەناو خودی LightWarp دان. بۆ بینینیان دەستی پێبکە؛ VPN کوژاوە دەمێنێت تا «پەیوەندی» لێنەدەیت.",
+  "startLightWarp": "دەستپێکردنی LightWarp"
 }

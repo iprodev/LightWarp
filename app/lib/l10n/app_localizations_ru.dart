@@ -658,4 +658,14 @@ class LRu extends L {
 
   @override
   String get settingsHint => 'Изменения применяются по кнопке «Сохранить»';
+
+  @override
+  String get engineOffTitle => 'LightWarp выключен';
+
+  @override
+  String get engineOffHint =>
+      'Аккаунты, туннели и настройки хранятся в самом LightWarp. Запустите его, чтобы их увидеть; VPN останется выключенным, пока вы не нажмёте «Подключить».';
+
+  @override
+  String get startLightWarp => 'Запустить LightWarp';
 }

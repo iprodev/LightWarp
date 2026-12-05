@@ -193,5 +193,8 @@
   "accountsSummary": "Аккаунтов: {count} · WARP+: {plus}",
   "haveWarpPlusKey": "Есть ключ WARP+?",
   "warpPlusPromo": "Примените его к аккаунту #{n}: больше скорости и стабильности.",
-  "settingsHint": "Изменения применяются по кнопке «Сохранить»"
+  "settingsHint": "Изменения применяются по кнопке «Сохранить»",
+  "engineOffTitle": "LightWarp выключен",
+  "engineOffHint": "Аккаунты, туннели и настройки хранятся в самом LightWarp. Запустите его, чтобы их увидеть; VPN останется выключенным, пока вы не нажмёте «Подключить».",
+  "startLightWarp": "Запустить LightWarp"
 }

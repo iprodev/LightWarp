@@ -658,4 +658,14 @@ class LCkb extends L {
 
   @override
   String get settingsHint => 'گۆڕانکارییەکان بە «پاشەکەوت» جێبەجێ دەبن';
+
+  @override
+  String get engineOffTitle => 'LightWarp ڕاگیراوە';
+
+  @override
+  String get engineOffHint =>
+      'هەژمار، تونێل و ڕێکخستنەکان لەناو خودی LightWarp دان. بۆ بینینیان دەستی پێبکە؛ VPN کوژاوە دەمێنێت تا «پەیوەندی» لێنەدەیت.';
+
+  @override
+  String get startLightWarp => 'دەستپێکردنی LightWarp';
 }
