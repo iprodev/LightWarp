@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../l10n/app_localizations.dart';
 import '../api.dart';
 import '../state.dart';
+import '../theme.dart';
 import '../widgets.dart';
 
 /// The last lines LightWarp logged, followed live.
@@ -101,7 +102,7 @@ class _LogsPageState extends State<LogsPage> {
                     padding: const EdgeInsets.symmetric(vertical: 2),
                     child: SelectableText.rich(
                       TextSpan(
-                        style: const TextStyle(fontFamily: 'monospace', fontSize: 12),
+                        style: const TextStyle(fontFamily: kMonoFont, fontSize: 12),
                         children: [
                           TextSpan(
                             text: '${_time(l)} ',

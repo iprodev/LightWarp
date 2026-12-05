@@ -48,12 +48,19 @@ class _SettingsPageState extends State<SettingsPage> {
     super.didChangeDependencies();
     final state = AppScope.of(context);
     final id = state.current?.id ?? '';
+    final up = state.connected;
     if (id != _serverId) {
       _serverId = id;
       _cfg = null;
       _load();
+    } else if (up && !_wasUp && _cfg == null) {
+      // The engine came up after this page first asked.
+      _load();
     }
+    _wasUp = up;
   }
+
+  bool _wasUp = false;
 
   Future<void> _load() async {
     final client = AppScope.read(context).client;
@@ -167,8 +174,9 @@ class _SettingsPageState extends State<SettingsPage> {
 
     return Scaffold(
       body: ListView(
-        padding: const EdgeInsets.only(top: 8, bottom: 96),
+        padding: const EdgeInsets.only(bottom: 96),
         children: [
+          PageHeader(title: t.tabSettings, subtitle: editable ? t.settingsHint : null),
           if (cfg == null && _error.isNotEmpty) ErrorView(message: _error, onRetry: _load),
           if (cfg == null && _error.isEmpty && state.connected)
             const Padding(
@@ -194,14 +202,25 @@ class _SettingsPageState extends State<SettingsPage> {
                   trailing: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      IconButton(
+                      IconButton.outlined(
+                        tooltip: '−',
                         onPressed: editable && _count > 1 ? () => set(() => _count--) : null,
                         icon: const Icon(Icons.remove),
                       ),
-                      SizedBox(width: 32, child: Text('$_count', textAlign: TextAlign.center)),
-                      IconButton(
+                      SizedBox(
+                        width: 36,
+                        child: Text(
+                          '$_count',
+                          textAlign: TextAlign.center,
+                          style: Theme.of(context).textTheme.headlineSmall
+                              ?.copyWith(color: Theme.of(context).colorScheme.primary),
+                        ),
+                      ),
+                      IconButton.filled(
+                        tooltip: '+',
                         onPressed: editable && _count < 100 ? () => set(() => _count++) : null,
-                        icon: const Icon(Icons.add),
+                        // ListTile colors its icons; this one stays on the button's color.
+                        icon: Icon(Icons.add, color: Theme.of(context).colorScheme.onPrimary),
                       ),
                     ],
                   ),

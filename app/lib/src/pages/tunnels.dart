@@ -4,6 +4,7 @@ import '../../l10n/app_localizations.dart';
 import '../api.dart';
 import '../format.dart';
 import '../state.dart';
+import '../theme.dart';
 import '../widgets.dart';
 
 class TunnelsPage extends StatefulWidget {
@@ -45,28 +46,15 @@ class _TunnelsPageState extends State<TunnelsPage> {
       child: ListView(
         padding: const EdgeInsets.only(bottom: 24),
         children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 12, 8, 4),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    t.tunnelsSummary(st.healthy, st.count, st.uniqueIPs),
-                    style: Theme.of(context).textTheme.titleSmall,
-                  ),
-                ),
-                _checking
-                    ? const Padding(
-                        padding: EdgeInsets.all(12),
-                        child: SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2)),
-                      )
-                    : TextButton.icon(
-                        onPressed: _checkAll,
-                        icon: const Icon(Icons.fact_check_outlined),
-                        label: Text(t.checkAll),
-                      ),
-              ],
-            ),
+          PageHeader(
+            title: t.tabTunnels,
+            subtitle: t.tunnelsSummary(st.healthy, st.count, st.uniqueIPs),
+            action: _checking
+                ? const Padding(
+                    padding: EdgeInsets.all(12),
+                    child: SizedBox(width: 24, height: 24, child: CircularProgressIndicator(strokeWidth: 3)),
+                  )
+                : FilledButton.icon(onPressed: _checkAll, icon: const Icon(Icons.refresh), label: Text(t.checkAll)),
           ),
           for (final s in st.slots) _TunnelTile(s),
         ],
@@ -75,49 +63,132 @@ class _TunnelsPageState extends State<TunnelsPage> {
   }
 }
 
-class _TunnelTile extends StatelessWidget {
+/// Runs check, rotate (new endpoint) or replace (new account) on one tunnel.
+Future<bool> _slotAction(BuildContext context, Slot s, String action) async {
+  final t = L.of(context);
+  final state = AppScope.read(context);
+  if (action == 'replace' &&
+      !await confirm(context, title: t.newAccountTitle, message: t.newAccountMessage, action: t.newAccount)) {
+    return false;
+  }
+  try {
+    await state.client!.slotAction(s.index, action);
+    await state.refresh();
+    if (context.mounted) showMessage(context, t.done);
+    return true;
+  } on ApiException catch (e) {
+    if (context.mounted) showError(context, e);
+    return false;
+  }
+}
+
+class _TunnelTile extends StatefulWidget {
   const _TunnelTile(this.s);
   final Slot s;
 
   @override
+  State<_TunnelTile> createState() => _TunnelTileState();
+}
+
+class _TunnelTileState extends State<_TunnelTile> {
+  String _busy = '';
+
+  Future<void> _run(String action) async {
+    setState(() => _busy = action);
+    await _slotAction(context, widget.s, action);
+    if (mounted) setState(() => _busy = '');
+  }
+
+  @override
   Widget build(BuildContext context) {
     final t = L.of(context);
-    final ok = s.checked ? s.healthy : null;
-    final title = s.exitIP.isNotEmpty ? '${flag(s.country)} ${s.exitIP}'.trim() : _stateText(t, s.state);
-    final parts = <String>[
+    final theme = Theme.of(context);
+    final sig = Signal.of(context);
+    final s = widget.s;
+    final working = s.healthy;
+    final failing = s.state == 'down' || (s.checked && !s.healthy && s.state == 'up');
+    final name = s.country.isEmpty ? t.tunnelN(s.index) : '${t.tunnelN(s.index)} · ${s.country}';
+    final meta = <String>[
       if (s.colo.isNotEmpty) s.colo,
       if (s.latencyMs > 0) '${s.latencyMs} ms',
       s.transport == 'masque' ? 'MASQUE' : 'WireGuard',
-      '↓${bytes(s.rx)} ↑${bytes(s.tx)}',
+      '↓ ${bytes(s.rx)}  ↑ ${bytes(s.tx)}',
     ];
+    Widget pill(String id, String label) => OutlinedButton(
+      onPressed: _busy.isEmpty ? () => _run(id) : null,
+      style: OutlinedButton.styleFrom(
+        minimumSize: const Size(0, 40),
+        padding: const EdgeInsets.symmetric(horizontal: 14),
+        visualDensity: VisualDensity.compact,
+      ),
+      child: _busy == id
+          ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+          : Text(label),
+    );
     return Card(
-      margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-      child: ListTile(
-        leading: CircleAvatar(child: Text('${s.index}')),
-        title: Row(
-          children: [
-            StatusDot(ok),
-            const SizedBox(width: 8),
-            Flexible(
-              child: Text(title, textDirection: TextDirection.ltr, overflow: TextOverflow.ellipsis),
-            ),
-            if (s.duplicateIP) ...[
-              const SizedBox(width: 8),
-              Tooltip(message: t.duplicateIP, child: const Icon(Icons.content_copy, size: 16)),
-            ],
-          ],
-        ),
-        subtitle: Text(
-          s.error.isNotEmpty && !s.healthy ? s.error : parts.join(' · '),
-          maxLines: 2,
-          overflow: TextOverflow.ellipsis,
-        ),
-        trailing: const Icon(Icons.more_vert),
+      margin: const EdgeInsets.fromLTRB(20, 6, 20, 6),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(24),
+        side: failing ? BorderSide(color: sig.coral, width: 2) : BorderSide.none,
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
         onTap: () => showModalBottomSheet<void>(
           context: context,
           isScrollControlled: true,
           showDragHandle: true,
           builder: (_) => _TunnelSheet(s),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Badge2('${s.index}', idle: !working),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(name, style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800)),
+                        if (s.exitIP.isNotEmpty)
+                          Ltr(s.exitIP, style: kMono.copyWith(fontSize: 13, color: sig.muted))
+                        else
+                          Text(_stateText(t, s.state), style: TextStyle(fontSize: 13, color: sig.muted)),
+                      ],
+                    ),
+                  ),
+                  if (s.duplicateIP)
+                    Tooltip(
+                      message: t.duplicateIP,
+                      child: Icon(Icons.content_copy, size: 16, color: sig.muted),
+                    ),
+                  const SizedBox(width: 8),
+                  StateChip(_stateText(t, s.state), kind: working ? 'ok' : (failing ? 'bad' : '')),
+                  const SizedBox(width: 10),
+                  SignalBars(
+                    SignalBars.levelFor(healthy: working, latencyMs: s.latencyMs),
+                    label: s.latencyMs > 0 ? '${s.latencyMs} ms' : null,
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              Text(
+                s.error.isNotEmpty && !working ? s.error : meta.join(' · '),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 13, color: sig.muted),
+              ),
+              const SizedBox(height: 10),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [pill('check', t.checkNow), pill('rotate', t.newEndpoint), pill('replace', t.newAccount)],
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -156,25 +227,11 @@ class _TunnelSheetState extends State<_TunnelSheet> {
   }
 
   Future<void> _run(String action) async {
-    final t = L.of(context);
-    final state = AppScope.read(context);
-    if (action == 'replace' &&
-        !await confirm(context, title: t.newAccountTitle, message: t.newAccountMessage, action: t.newAccount)) {
-      return;
-    }
     setState(() => _busy = action);
-    try {
-      await state.client!.slotAction(widget.s.index, action);
-      await state.refresh();
-      if (mounted) {
-        showMessage(context, t.done);
-        Navigator.pop(context);
-      }
-    } on ApiException catch (e) {
-      if (mounted) showError(context, e);
-    } finally {
-      if (mounted) setState(() => _busy = '');
-    }
+    final ok = await _slotAction(context, widget.s, action);
+    if (!mounted) return;
+    setState(() => _busy = '');
+    if (ok) Navigator.pop(context);
   }
 
   @override
@@ -204,7 +261,9 @@ class _TunnelSheetState extends State<_TunnelSheet> {
               CopyTile(label: l.type == 'http' ? 'HTTP' : 'SOCKS5', value: l.url, leading: const Icon(Icons.link)),
             _info(
               t.exitIP,
-              s.exitIP.isEmpty ? '–' : '${flag(s.country)} ${s.exitIP}${s.colo.isEmpty ? '' : ' (${s.colo})'}',
+              s.exitIP.isEmpty
+                  ? '–'
+                  : '${s.exitIP}${s.country.isEmpty ? '' : ' · ${s.country}'}${s.colo.isEmpty ? '' : ' (${s.colo})'}',
             ),
             _info(t.endpoint, s.endpoint.isEmpty ? '–' : s.endpoint),
             _info(

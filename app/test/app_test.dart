@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:lightwarp_app/src/api.dart';
 import 'package:lightwarp_app/src/app.dart';
 import 'package:lightwarp_app/src/engine.dart';
+import 'package:lightwarp_app/src/pages/settings.dart';
 import 'package:lightwarp_app/src/servers.dart';
 import 'package:lightwarp_app/src/state.dart';
 import 'package:material_ui/material_ui.dart';
@@ -223,7 +224,7 @@ void main() {
     final state = await startApp(tester, patches);
     await tester.tap(find.text('Tunnels'));
     await tester.pumpAndSettle();
-    expect(find.text('🇩🇪 104.28.1.2'), findsOneWidget);
+    expect(find.text('104.28.1.2'), findsOneWidget);
     expect(find.text('no handshake'), findsOneWidget);
 
     await tester.tap(find.text('Accounts'));
@@ -239,7 +240,11 @@ void main() {
     await tester.tap(find.text('Settings'));
     await tester.pumpAndSettle();
     expect(find.text('Save'), findsNothing);
-    await tester.ensureVisible(find.text('MASQUE'));
+    await tester.scrollUntilVisible(
+      find.text('MASQUE'),
+      200,
+      scrollable: find.descendant(of: find.byType(SettingsPage), matching: find.byType(Scrollable)).first,
+    );
     await tester.pumpAndSettle();
     await tester.tap(find.text('MASQUE'));
     await tester.pumpAndSettle();
@@ -262,7 +267,7 @@ void main() {
     expect(engine.calls, ['connect vpn']);
     expect(find.text('Connected'), findsOneWidget);
     expect(find.text('All apps on this device go through WARP.'), findsOneWidget);
-    expect(find.text('🇩🇪'), findsOneWidget); // the exit of the healthy tunnel
+    expect(find.text('Tunnel 1'), findsOneWidget); // the tunnels in the home block
 
     await tester.tap(find.byTooltip('Disconnect'));
     await settle(tester);
@@ -360,7 +365,7 @@ void main() {
         expect(find.text(tab), findsNothing, reason: '$tab is not translated');
       }
       // Every page fits a narrow phone in this language.
-      for (final icon in [Icons.hub_outlined, Icons.badge_outlined, Icons.tune_outlined]) {
+      for (final icon in [Icons.hub_outlined, Icons.key_outlined, Icons.tune_outlined]) {
         await tester.tap(find.descendant(of: find.byType(NavigationBar), matching: find.byIcon(icon)));
         await tester.pumpAndSettle();
         await tester.drag(find.byType(Scrollable).first, const Offset(0, -3000));

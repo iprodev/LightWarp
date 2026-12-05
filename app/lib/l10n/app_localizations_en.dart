@@ -214,8 +214,7 @@ class LEn extends L {
   String get addAccounts => 'Add';
 
   @override
-  String get noAccounts =>
-      'No accounts yet. Tap Add to register or import one.';
+  String get noAccounts => 'No accounts yet. Register one or import a file.';
 
   @override
   String get registerNew => 'Register new accounts';
@@ -641,4 +640,20 @@ class LEn extends L {
   @override
   String get vpnNeedsAdmin =>
       'Asks for administrator permission when you connect.';
+
+  @override
+  String accountsSummary(int count, int plus) {
+    return '$count accounts · $plus WARP+';
+  }
+
+  @override
+  String get haveWarpPlusKey => 'Have a WARP+ key?';
+
+  @override
+  String warpPlusPromo(int n) {
+    return 'Put it on account #$n for more speed and steadier tunnels.';
+  }
+
+  @override
+  String get settingsHint => 'Changes apply when you tap Save';
 }

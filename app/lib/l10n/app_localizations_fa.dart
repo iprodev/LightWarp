@@ -215,7 +215,7 @@ class LFa extends L {
 
   @override
   String get noAccounts =>
-      'هنوز اکانتی نیست. برای ثبت یا وارد کردن، «افزودن» را بزنید.';
+      'هنوز اکانتی نیست. یکی ثبت کنید یا فایلی ایمپورت کنید.';
 
   @override
   String get registerNew => 'ثبت اکانت جدید';
@@ -640,4 +640,20 @@ class LFa extends L {
 
   @override
   String get vpnNeedsAdmin => 'هنگام اتصال، دسترسی ادمین می‌خواهد.';
+
+  @override
+  String accountsSummary(int count, int plus) {
+    return '$count اکانت · $plus اکانت WARP+';
+  }
+
+  @override
+  String get haveWarpPlusKey => 'کلید WARP+ دارید؟';
+
+  @override
+  String warpPlusPromo(int n) {
+    return 'آن را روی اکانت #$n بگذارید تا سرعت و پایداری بیشتری بگیرید.';
+  }
+
+  @override
+  String get settingsHint => 'تغییرها با «ذخیره» اعمال می‌شوند';
 }

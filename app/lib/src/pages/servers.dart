@@ -5,6 +5,7 @@ import '../../l10n/app_localizations.dart';
 import '../api.dart';
 import '../servers.dart';
 import '../state.dart';
+import '../theme.dart';
 import '../widgets.dart';
 
 /// This device and the remote servers; pick one to manage or add another.
@@ -237,7 +238,7 @@ class _ServerDialogState extends State<_ServerDialog> {
                   minLines: 2,
                   maxLines: 4,
                   textDirection: TextDirection.ltr,
-                  style: const TextStyle(fontFamily: 'monospace', fontSize: 12),
+                  style: const TextStyle(fontFamily: kMonoFont, fontSize: 12),
                   decoration: InputDecoration(
                     labelText: t.serverLink,
                     hintText: 'lightwarp://203.0.113.5:9090?token=…',

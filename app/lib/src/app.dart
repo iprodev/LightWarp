@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import '../l10n/app_localizations.dart';
 import 'pages/shell.dart';
 import 'state.dart';
+import 'theme.dart';
 
 class LightWarpApp extends StatefulWidget {
   const LightWarpApp({super.key, required this.state});
@@ -48,8 +49,8 @@ class _LightWarpAppState extends State<LightWarpApp> {
         builder: (context, _) => MaterialApp(
           title: 'LightWarp',
           debugShowCheckedModeBanner: false,
-          theme: _theme(Brightness.light),
-          darkTheme: _theme(Brightness.dark),
+          theme: signalTheme(Brightness.light),
+          darkTheme: signalTheme(Brightness.dark),
           themeMode: widget.state.themeMode,
           locale: widget.state.locale,
           // English first: it is the fallback for a system language the app
@@ -69,13 +70,6 @@ class _LightWarpAppState extends State<LightWarpApp> {
       ),
     );
   }
-
-  static ThemeData _theme(Brightness b) => ThemeData(
-    useMaterial3: true,
-    brightness: b,
-    colorSchemeSeed: const Color(0xFFF38020),
-    visualDensity: VisualDensity.standard,
-  );
 }
 
 /// Loads [Locale('fa')] texts of [inner] for Kurdish Sorani.

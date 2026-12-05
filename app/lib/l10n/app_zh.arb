@@ -63,7 +63,7 @@
   "newAccountTitle": "使用新账户？",
   "newAccountMessage": "隧道将使用备用账户重启，或注册新账户。现有连接会中断。",
   "addAccounts": "添加",
-  "noAccounts": "还没有账户。点“添加”注册或导入。",
+  "noAccounts": "还没有账户。注册一个或导入文件。",
   "registerNew": "注册新账户",
   "registerNewHint": "来自 Cloudflare 的免费 WARP 账户",
   "howMany": "数量",
@@ -189,5 +189,9 @@
   "vpnTraffic": "本设备：↓ {down} ↑ {up}",
   "useThisDevice": "在本设备上使用 WARP",
   "adminDenied": "未获得管理员权限，VPN 未启动。“系统代理”无需管理员权限即可连接。",
-  "vpnNeedsAdmin": "连接时会请求管理员权限。"
+  "vpnNeedsAdmin": "连接时会请求管理员权限。",
+  "accountsSummary": "{count} 个账户 · {plus} 个 WARP+",
+  "haveWarpPlusKey": "有 WARP+ 密钥吗？",
+  "warpPlusPromo": "用在账户 #{n} 上，速度更快、隧道更稳定。",
+  "settingsHint": "点击“保存”后生效"
 }

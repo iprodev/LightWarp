@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../l10n/app_localizations.dart';
 import '../api.dart';
 import '../state.dart';
+import '../theme.dart';
 import '../widgets.dart';
 
 /// The whole config file as text; LightWarp checks it before saving.
@@ -120,7 +121,7 @@ class _ConfigEditorPageState extends State<ConfigEditorPage> {
                         textDirection: TextDirection.ltr,
                         keyboardType: TextInputType.multiline,
                         onChanged: (_) => setState(() {}),
-                        style: const TextStyle(fontFamily: 'monospace', fontSize: 13, height: 1.35),
+                        style: const TextStyle(fontFamily: kMonoFont, fontSize: 13, height: 1.35),
                         decoration: const InputDecoration(border: OutlineInputBorder()),
                       ),
                     ),
