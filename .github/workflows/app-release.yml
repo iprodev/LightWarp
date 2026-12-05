@@ -1,0 +1,172 @@
+name: App release
+
+# The app has its own versions (tags app-vX.Y.Z), separate from the engine's
+# (vX.Y.Z). Every build bundles the engine from the same commit.
+on:
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: "Version part to raise when no version is given"
+        type: choice
+        options: [patch, minor, major]
+        default: patch
+      version:
+        description: "Exact version, e.g. 0.2.0 (empty = bump the latest app-v tag)"
+        default: ""
+      prerelease:
+        description: "Mark as a pre-release"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+env:
+  FLUTTER_VERSION: "3.50.2"
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      tag: ${{ steps.v.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: v
+        env:
+          BUMP: ${{ inputs.bump }}
+          EXACT: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          if [ -n "$EXACT" ]; then
+            version="${EXACT#app-}"; version="${version#v}"
+          else
+            last="$(git tag --list 'app-v[0-9]*' --sort=-v:refname | grep -E '^app-v[0-9]+\.[0-9]+\.[0-9]+$' | head -1 || true)"
+            last="${last:-app-v0.0.0}"
+            IFS=. read -r major minor patch <<<"${last#app-v}"
+            case "$BUMP" in
+              major) major=$((major + 1)); minor=0; patch=0 ;;
+              minor) minor=$((minor + 1)); patch=0 ;;
+              *)     patch=$((patch + 1)) ;;
+            esac
+            version="${major}.${minor}.${patch}"
+          fi
+          if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::'$version' is not a version like 1.2.3"; exit 1
+          fi
+          tag="app-v$version"
+          if git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then
+            echo "::error::tag $tag already exists"; exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "### LightWarp app $version" >> "$GITHUB_STEP_SUMMARY"
+
+  build:
+    needs: version
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - {name: android, os: ubuntu-latest}
+          - {name: linux, os: ubuntu-latest}
+          - {name: windows, os: windows-latest}
+          - {name: macos, os: macos-latest}
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-java@v4
+        if: matrix.name == 'android'
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      - name: Linux build tools
+        if: matrix.name == 'linux'
+        run: sudo apt-get update -q && sudo apt-get install -y -q ninja-build libgtk-3-dev
+      - name: Android signing key
+        if: matrix.name == 'android'
+        env:
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          set -euo pipefail
+          if [ -z "$KEYSTORE" ]; then
+            echo "::error::The ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS and ANDROID_KEY_PASSWORD secrets are needed: without one fixed key, phones refuse to update the app."
+            exit 1
+          fi
+          echo "$KEYSTORE" | base64 -d > "$RUNNER_TEMP/release.jks"
+          echo "ANDROID_KEYSTORE_FILE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+      - name: engine
+        run: tool/build_engine.sh ${{ matrix.name }}
+      - name: build
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: tool/package.sh ${{ matrix.name }} "${{ needs.version.outputs.version }}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: app-${{ matrix.name }}
+          path: app/dist/*
+
+  release:
+    needs: [version, build]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Tag and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.version.outputs.tag }}
+          VERSION: ${{ needs.version.outputs.version }}
+          PRERELEASE: ${{ inputs.prerelease }}
+        run: |
+          set -euo pipefail
+          cd dist
+          sha256sum * > sha256sums.txt
+          cd ..
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -a "$TAG" -m "LightWarp app $VERSION"
+          git push origin "$TAG"
+          engine="$(git describe --tags --match 'v[0-9]*' --always)"
+          cat > notes.md <<EOF
+          The LightWarp app $VERSION, with the LightWarp engine $engine inside.
+
+          | System | File |
+          |---|---|
+          | Android (most phones) | \`lightwarp-app-$VERSION-android-arm64-v8a.apk\` |
+          | Android (older 32-bit phones) | \`lightwarp-app-$VERSION-android-armeabi-v7a.apk\` |
+          | Android (not sure) | \`lightwarp-app-$VERSION-android-universal.apk\` |
+          | Windows 10/11 | \`lightwarp-app-$VERSION-windows-x64.zip\`: unpack, run \`LightWarp.exe\` |
+          | macOS 11+ | \`lightwarp-app-$VERSION-macos-universal.zip\`: unpack, right-click LightWarp, Open (not notarized) |
+          | Linux | \`lightwarp-app-$VERSION-linux-x86_64.tar.gz\`: unpack, run \`lightwarp-app\` |
+
+          Connect sends the whole device through Cloudflare WARP (Android: VPN; desktops: TUN, asks for administrator permission). "System proxy" and "Proxy only" connect without it.
+
+          Check downloads with \`sha256sum -c sha256sums.txt\`.
+          EOF
+          flags=(--verify-tag --title "LightWarp app $VERSION" --notes-file notes.md --latest=false)
+          if [ "$PRERELEASE" = true ]; then flags+=(--prerelease); fi
+          gh release create "$TAG" dist/* "${flags[@]}"

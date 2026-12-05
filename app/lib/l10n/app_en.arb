@@ -1,0 +1,512 @@
+{
+  "@@locale": "en",
+  "tabHome": "Home",
+  "@tabHome": {},
+  "tabTunnels": "Tunnels",
+  "@tabTunnels": {},
+  "tabAccounts": "Accounts",
+  "@tabAccounts": {},
+  "tabSettings": "Settings",
+  "@tabSettings": {},
+  "thisDevice": "This device",
+  "@thisDevice": {},
+  "thisDeviceHint": "LightWarp runs inside this app",
+  "@thisDeviceHint": {},
+  "retry": "Try again",
+  "@retry": {},
+  "copy": "Copy",
+  "@copy": {},
+  "copied": "Copied",
+  "@copied": {},
+  "cancel": "Cancel",
+  "@cancel": {},
+  "save": "Save",
+  "@save": {},
+  "apply": "Apply",
+  "@apply": {},
+  "remove": "Remove",
+  "@remove": {},
+  "edit": "Edit",
+  "@edit": {},
+  "paste": "Paste",
+  "@paste": {},
+  "done": "Done",
+  "@done": {},
+  "start": "Start",
+  "@start": {},
+  "stop": "Stop",
+  "@stop": {},
+  "connect": "Connect",
+  "@connect": {},
+  "connecting": "Connecting…",
+  "@connecting": {},
+  "cannotReach": "Cannot reach LightWarp: {error}",
+  "@cannotReach": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "wrongToken": "The server refused the token. Copy the link again with: sudo lightwarp link",
+  "@wrongToken": {},
+  "engineRunning": "LightWarp is running",
+  "@engineRunning": {},
+  "engineStopped": "LightWarp is stopped",
+  "@engineStopped": {},
+  "engineStarting": "Starting…",
+  "@engineStarting": {},
+  "engineStopping": "Stopping…",
+  "@engineStopping": {},
+  "allTunnelsWorking": "All tunnels are working",
+  "@allTunnelsWorking": {},
+  "tunnelsWorking": "{healthy} of {count} tunnels working",
+  "@tunnelsWorking": {
+    "placeholders": {
+      "healthy": {
+        "type": "int"
+      },
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "yourProxy": "Your proxy",
+  "@yourProxy": {},
+  "rotatingSocks": "SOCKS5 (rotating)",
+  "@rotatingSocks": {},
+  "rotatingHttp": "HTTP (rotating)",
+  "@rotatingHttp": {},
+  "perTunnelPorts": "One port per tunnel",
+  "@perTunnelPorts": {},
+  "perTunnelPortsHint": "Ports {ports} keep the same exit IP; see Tunnels for the links",
+  "@perTunnelPortsHint": {
+    "placeholders": {
+      "ports": {
+        "type": "String"
+      }
+    }
+  },
+  "proxyOnlyOnServer": "These ports accept connections only on the server itself. Turn on “Allow other devices” in Settings to use them from here.",
+  "@proxyOnlyOnServer": {},
+  "androidProxyHint": "Use it in apps that support a SOCKS5 or HTTP proxy, such as Telegram or Firefox.",
+  "@androidProxyHint": {},
+  "copyAllLinks": "Copy all proxy links",
+  "@copyAllLinks": {},
+  "statDownloaded": "Downloaded",
+  "@statDownloaded": {},
+  "statUploaded": "Uploaded",
+  "@statUploaded": {},
+  "statClients": "Clients",
+  "@statClients": {},
+  "statMemory": "Memory",
+  "@statMemory": {},
+  "statExitIPs": "Exit IPs",
+  "@statExitIPs": {},
+  "tunnelsSummary": "{healthy}/{count} working · {unique} exit IPs",
+  "@tunnelsSummary": {
+    "placeholders": {
+      "healthy": {
+        "type": "int"
+      },
+      "count": {
+        "type": "int"
+      },
+      "unique": {
+        "type": "int"
+      }
+    }
+  },
+  "checkAll": "Check all",
+  "@checkAll": {},
+  "duplicateIP": "Same exit IP as another tunnel",
+  "@duplicateIP": {},
+  "stateUp": "Running",
+  "@stateUp": {},
+  "stateStarting": "Starting",
+  "@stateStarting": {},
+  "statePending": "Waiting for an account",
+  "@statePending": {},
+  "stateDown": "Not working",
+  "@stateDown": {},
+  "tunnelN": "Tunnel {n}",
+  "@tunnelN": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "exitIP": "Exit IP",
+  "@exitIP": {},
+  "endpoint": "Endpoint",
+  "@endpoint": {},
+  "account": "Account",
+  "@account": {},
+  "connections": "Connections (active / total)",
+  "@connections": {},
+  "lastError": "Last error",
+  "@lastError": {},
+  "checkNow": "Check now",
+  "@checkNow": {},
+  "checkNowHint": "Test the tunnel and its exit IP",
+  "@checkNowHint": {},
+  "newEndpoint": "New endpoint",
+  "@newEndpoint": {},
+  "newEndpointHint": "Same account, another Cloudflare address; often a new exit IP",
+  "@newEndpointHint": {},
+  "newAccount": "New account",
+  "@newAccount": {},
+  "newAccountHint": "Move this tunnel to a spare or new account",
+  "@newAccountHint": {},
+  "newAccountTitle": "Use a new account?",
+  "@newAccountTitle": {},
+  "newAccountMessage": "The tunnel restarts with a spare account, or registers a new one. Its connections are interrupted.",
+  "@newAccountMessage": {},
+  "addAccounts": "Add",
+  "@addAccounts": {},
+  "noAccounts": "No accounts yet. Tap Add to register or import one.",
+  "@noAccounts": {},
+  "registerNew": "Register new accounts",
+  "@registerNew": {},
+  "registerNewHint": "Free WARP accounts from Cloudflare",
+  "@registerNewHint": {},
+  "howMany": "How many",
+  "@howMany": {},
+  "warpPlusKeyOptional": "WARP+ key (optional)",
+  "@warpPlusKeyOptional": {},
+  "registerRateHint": "Cloudflare allows only a few registrations in a row; LightWarp waits between them.",
+  "@registerRateHint": {},
+  "register": "Register",
+  "@register": {},
+  "registered": "Accounts registered: {n}.",
+  "@registered": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "importFile": "Import a file",
+  "@importFile": {},
+  "importFileHint": "WireGuard .conf, wgcf-account.toml, MASQUE config.json or accounts.json",
+  "@importFileHint": {},
+  "pasteConfig": "Paste a config",
+  "@pasteConfig": {},
+  "pasteConfigHint": "[Interface]\nPrivateKey = …",
+  "@pasteConfigHint": {},
+  "import": "Import",
+  "@import": {},
+  "imported": "Accounts imported: {n}.",
+  "@imported": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "skippedEntries": "Broken entries skipped: {n}.",
+  "@skippedEntries": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "warpPlusKey": "WARP+ key",
+  "@warpPlusKey": {},
+  "warpPlusKeyHint": "A key from the 1.1.1.1 app (Account → Key)",
+  "@warpPlusKeyHint": {},
+  "licenseApplied": "Key applied; account type: {type}",
+  "@licenseApplied": {
+    "placeholders": {
+      "type": {
+        "type": "String"
+      }
+    }
+  },
+  "applyWarpPlus": "Apply a WARP+ key",
+  "@applyWarpPlus": {},
+  "copyId": "Copy ID",
+  "@copyId": {},
+  "removeAccountTitle": "Remove account {id}?",
+  "@removeAccountTitle": {
+    "placeholders": {
+      "id": {
+        "type": "String"
+      }
+    }
+  },
+  "removeAccountMessage": "It is removed from this LightWarp.",
+  "@removeAccountMessage": {},
+  "removeAccountInUse": "Tunnel {slot} uses it and moves to another account.",
+  "@removeAccountInUse": {
+    "placeholders": {
+      "slot": {
+        "type": "int"
+      }
+    }
+  },
+  "alsoDeleteAtCloudflare": "Also delete it at Cloudflare",
+  "@alsoDeleteAtCloudflare": {},
+  "free": "Free",
+  "@free": {},
+  "spare": "spare",
+  "@spare": {},
+  "inTunnel": "in tunnel {slot}",
+  "@inTunnel": {
+    "placeholders": {
+      "slot": {
+        "type": "int"
+      }
+    }
+  },
+  "accountBroken": "broken",
+  "@accountBroken": {},
+  "accountDisabled": "disabled",
+  "@accountDisabled": {},
+  "sectionProxy": "Proxy",
+  "@sectionProxy": {},
+  "sectionConnection": "Connection to Cloudflare",
+  "@sectionConnection": {},
+  "sectionTools": "Tools",
+  "@sectionTools": {},
+  "sectionApp": "App",
+  "@sectionApp": {},
+  "readOnlyDefaults": "LightWarp runs on built-in defaults (no config file), so settings cannot be changed here.",
+  "@readOnlyDefaults": {},
+  "readOnlyConfig": "LightWarp cannot write {path}; settings are read-only.",
+  "@readOnlyConfig": {
+    "placeholders": {
+      "path": {
+        "type": "String"
+      }
+    }
+  },
+  "tunnelCount": "Tunnels",
+  "@tunnelCount": {},
+  "tunnelCountHint": "One WARP account and one port each",
+  "@tunnelCountHint": {},
+  "shareLocal": "Allow other devices",
+  "@shareLocal": {},
+  "shareRemote": "Allow other devices",
+  "@shareRemote": {},
+  "shareHint": "Proxy ports listen on all addresses, not only on this machine. Needs a username and password.",
+  "@shareHint": {},
+  "username": "Username",
+  "@username": {},
+  "password": "Password",
+  "@password": {},
+  "passwordHint": "For the proxy ports; empty = no login",
+  "@passwordHint": {},
+  "sharedNeedsPassword": "Set a username and password before allowing other devices.",
+  "@sharedNeedsPassword": {},
+  "rotation": "Rotation",
+  "@rotation": {},
+  "rotationRoundRobin": "In turn",
+  "@rotationRoundRobin": {},
+  "rotationRandom": "Random",
+  "@rotationRandom": {},
+  "rotationLeastConn": "Least busy",
+  "@rotationLeastConn": {},
+  "rotationSticky": "Same tunnel per client",
+  "@rotationSticky": {},
+  "transportHint": "WireGuard is faster and lighter; MASQUE (HTTP/3 on UDP 443) helps where WireGuard is blocked.",
+  "@transportHint": {},
+  "ipVersion": "Exit IP version",
+  "@ipVersion": {},
+  "ipAuto": "Automatic",
+  "@ipAuto": {},
+  "ipv6First": "IPv6 first",
+  "@ipv6First": {},
+  "ipv6Only": "IPv6 only",
+  "@ipv6Only": {},
+  "uniqueIPs": "Different exit IPs",
+  "@uniqueIPs": {},
+  "uniqueIPsHint": "Change tunnels that share an exit IP (best effort)",
+  "@uniqueIPsHint": {},
+  "antiFilter": "Anti-filtering noise",
+  "@antiFilter": {},
+  "antiFilterHint": "Send junk packets before each WireGuard handshake",
+  "@antiFilterHint": {},
+  "endpoints": "Custom endpoints",
+  "@endpoints": {},
+  "endpointsHint": "One per line; empty = automatic",
+  "@endpointsHint": {},
+  "settingsSaved": "Saved and applied",
+  "@settingsSaved": {},
+  "restartNeeded": "Restart needed",
+  "@restartNeeded": {},
+  "restartNeededMessage": "Saved. These settings apply after a restart: {keys}. Restart LightWarp now?",
+  "@restartNeededMessage": {
+    "placeholders": {
+      "keys": {
+        "type": "String"
+      }
+    }
+  },
+  "restartNow": "Restart",
+  "@restartNow": {},
+  "restarted": "LightWarp restarted",
+  "@restarted": {},
+  "restartLightWarp": "Restart LightWarp",
+  "@restartLightWarp": {},
+  "restartMessage": "Open connections are interrupted for a few seconds.",
+  "@restartMessage": {},
+  "doctor": "Diagnostics",
+  "@doctor": {},
+  "doctorHint": "What blocks WARP on this network",
+  "@doctorHint": {},
+  "doctorRunning": "Checking clock, DNS, UDP, QUIC and the WARP API…",
+  "@doctorRunning": {},
+  "doctorAllGood": "No problems found",
+  "@doctorAllGood": {},
+  "doctorWarnings": "Warnings: {warns}",
+  "@doctorWarnings": {
+    "placeholders": {
+      "warns": {
+        "type": "int"
+      }
+    }
+  },
+  "doctorProblems": "Problems: {fails}, warnings: {warns}",
+  "@doctorProblems": {
+    "placeholders": {
+      "fails": {
+        "type": "int"
+      },
+      "warns": {
+        "type": "int"
+      }
+    }
+  },
+  "runAgain": "Run again",
+  "@runAgain": {},
+  "logs": "Logs",
+  "@logs": {},
+  "followLogs": "Follow new lines",
+  "@followLogs": {},
+  "editConfig": "Edit config file",
+  "@editConfig": {},
+  "editConfigHint": "All settings as YAML; checked before saving",
+  "@editConfigHint": {},
+  "discardChanges": "Discard your changes?",
+  "@discardChanges": {},
+  "discard": "Discard",
+  "@discard": {},
+  "servers": "Servers",
+  "@servers": {},
+  "addServer": "Add server",
+  "@addServer": {},
+  "editServer": "Edit server",
+  "@editServer": {},
+  "addServerHelp": "To manage a LightWarp server, install it with --app (or run “sudo lightwarp link” on it) and paste the link here.",
+  "@addServerHelp": {},
+  "removeServerTitle": "Remove {name} from the app?",
+  "@removeServerTitle": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "pasteLinkHelp": "Paste the link that “sudo lightwarp link” printed on the server.",
+  "@pasteLinkHelp": {},
+  "serverLink": "Server link",
+  "@serverLink": {},
+  "enterManually": "Enter the details instead",
+  "@enterManually": {},
+  "serverName": "Name",
+  "@serverName": {},
+  "host": "Address",
+  "@host": {},
+  "port": "API port",
+  "@port": {},
+  "apiToken": "API token",
+  "@apiToken": {},
+  "fingerprint": "Certificate fingerprint (SHA-256)",
+  "@fingerprint": {},
+  "hostPortRequired": "Enter the address and the API port.",
+  "@hostPortRequired": {},
+  "fingerprintRequired": "TLS needs the 64-character certificate fingerprint.",
+  "@fingerprintRequired": {},
+  "welcome": "Welcome to LightWarp",
+  "@welcome": {},
+  "welcomeRemote": "Add a LightWarp server to manage it from here.",
+  "@welcomeRemote": {},
+  "language": "Language",
+  "@language": {},
+  "languageSystem": "System",
+  "@languageSystem": {},
+  "theme": "Theme",
+  "@theme": {},
+  "themeSystem": "System",
+  "@themeSystem": {},
+  "themeLight": "Light",
+  "@themeLight": {},
+  "themeDark": "Dark",
+  "@themeDark": {},
+  "autostart": "Connect when the app opens",
+  "@autostart": {},
+  "about": "About",
+  "@about": {},
+  "aboutText": "A light pool of SOCKS5 and HTTP proxies over Cloudflare WARP.",
+  "@aboutText": {},
+  "appVersion": "App version",
+  "@appVersion": {},
+  "engineVersion": "LightWarp version",
+  "@engineVersion": {},
+  "engineSystem": "System",
+  "@engineSystem": {},
+  "configFile": "Config file",
+  "@configFile": {},
+  "disconnect": "Disconnect",
+  "@disconnect": {},
+  "stateOff": "Not connected",
+  "@stateOff": {},
+  "stateOn": "Connected",
+  "@stateOn": {},
+  "connectionMode": "Connection mode",
+  "@connectionMode": {},
+  "modeVpn": "Whole device (VPN)",
+  "@modeVpn": {},
+  "modeSystemProxy": "System proxy",
+  "@modeSystemProxy": {},
+  "modeProxyOnly": "Proxy only",
+  "@modeProxyOnly": {},
+  "onVpn": "All apps on this device go through WARP.",
+  "@onVpn": {},
+  "onSystemProxy": "Browsers and apps that follow the system proxy go through WARP.",
+  "@onSystemProxy": {},
+  "onProxyOnly": "Only apps you set to use the proxy below go through WARP.",
+  "@onProxyOnly": {},
+  "offHint": "Tap to connect through Cloudflare WARP.",
+  "@offHint": {},
+  "vpnDenied": "Android did not allow the VPN. Tap Connect and accept the request.",
+  "@vpnDenied": {},
+  "connectFailed": "Could not connect: {error}",
+  "@connectFailed": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "vpnTraffic": "This device: ↓ {down} ↑ {up}",
+  "@vpnTraffic": {
+    "placeholders": {
+      "down": {
+        "type": "String"
+      },
+      "up": {
+        "type": "String"
+      }
+    }
+  },
+  "useThisDevice": "Use WARP on this device",
+  "@useThisDevice": {},
+  "adminDenied": "Administrator permission was not given, so the VPN did not start. “System proxy” connects without it.",
+  "@adminDenied": {},
+  "vpnNeedsAdmin": "Asks for administrator permission when you connect.",
+  "@vpnNeedsAdmin": {}
+}

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">LightWarp</string>
+    <string name="channel_name">Подключение</string>
+    <string name="state_connected">Подключено: устройство работает через WARP</string>
+    <string name="state_connecting">Подключение…</string>
+    <string name="state_proxy">Прокси работает</string>
+    <string name="action_stop">Остановить</string>
+</resources>

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">LightWarp</string>
+    <string name="channel_name">پەیوەندی</string>
+    <string name="state_connected">پەیوەست: ئەم ئامێرە WARP بەکاردێنێت</string>
+    <string name="state_connecting">پەیوەست دەبێت…</string>
+    <string name="state_proxy">پرۆکسی کار دەکات</string>
+    <string name="action_stop">ڕاگرتن</string>
+</resources>
