@@ -54,6 +54,8 @@ The VPN code of the engine has its own tests in Go (`internal/tun`,
 *Actions → App release → Run workflow* (patch/minor/major or an exact
 version). It tags `app-vX.Y.Z`, builds every platform with the engine from
 the same commit and publishes the files with `sha256sums.txt`. Android
-releases need the `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`,
-`ANDROID_KEY_ALIAS` and `ANDROID_KEY_PASSWORD` secrets: phones only accept
-updates signed with the same key.
+releases need the repository secret `ANDROID_SIGNING_KEY`
+(`ALIAS:PASSWORD:BASE64-OF-THE-KEYSTORE`; the four `ANDROID_KEYSTORE_BASE64`,
+`ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`
+secrets work too): phones only accept updates signed with the same key, so
+keep a backup of it.

@@ -102,22 +102,35 @@ jobs:
       - name: Android signing key
         if: matrix.name == 'android'
         env:
+          # One secret, "ALIAS:PASSWORD:BASE64-OF-THE-KEYSTORE", or the four
+          # ANDROID_KEYSTORE_BASE64 / _PASSWORD, ANDROID_KEY_ALIAS / _PASSWORD.
+          SIGNING: ${{ secrets.ANDROID_SIGNING_KEY }}
           KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          STORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           set -euo pipefail
-          if [ -z "$KEYSTORE" ]; then
-            echo "::error::The ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS and ANDROID_KEY_PASSWORD secrets are needed: without one fixed key, phones refuse to update the app."
+          if [ -n "$SIGNING" ]; then
+            KEY_ALIAS="${SIGNING%%:*}"; rest="${SIGNING#*:}"
+            STORE_PASS="${rest%%:*}"; KEYSTORE="${rest#*:}"; KEY_PASS="$STORE_PASS"
+          fi
+          if [ -z "$KEYSTORE" ] || [ -z "$STORE_PASS" ] || [ -z "$KEY_ALIAS" ]; then
+            echo "::error::The ANDROID_SIGNING_KEY secret is missing: without one fixed key, phones refuse to update the app."
             exit 1
           fi
-          echo "$KEYSTORE" | base64 -d > "$RUNNER_TEMP/release.jks"
-          echo "ANDROID_KEYSTORE_FILE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+          echo "::add-mask::$STORE_PASS"
+          echo "::add-mask::$KEY_PASS"
+          printf '%s' "$KEYSTORE" | tr -d ' \r\n' | base64 -d > "$RUNNER_TEMP/release.keystore"
+          {
+            echo "ANDROID_KEYSTORE_FILE=$RUNNER_TEMP/release.keystore"
+            echo "ANDROID_KEYSTORE_PASSWORD=$STORE_PASS"
+            echo "ANDROID_KEY_ALIAS=$KEY_ALIAS"
+            echo "ANDROID_KEY_PASSWORD=${KEY_PASS:-$STORE_PASS}"
+          } >> "$GITHUB_ENV"
       - name: engine
         run: tool/build_engine.sh ${{ matrix.name }}
       - name: build
-        env:
-          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: tool/package.sh ${{ matrix.name }} "${{ needs.version.outputs.version }}"
       - uses: actions/upload-artifact@v4
         with:
