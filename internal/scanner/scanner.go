@@ -6,12 +6,12 @@ import (
 	"encoding/binary"
 	"errors"
 	"math/big"
-	"net"
 	"net/netip"
 	"sort"
 	"sync"
 	"time"
 
+	"github.com/iprodev/LightWarp/internal/netutil"
 	"github.com/iprodev/LightWarp/internal/wg"
 )
 
@@ -134,7 +134,7 @@ func Probe(ctx context.Context, id Identity, ep netip.AddrPort, timeout time.Dur
 	if ep.Addr().Is6() {
 		network = "udp6"
 	}
-	c, err := net.ListenUDP(network, nil)
+	c, err := netutil.ListenUDP(network, nil)
 	if err != nil {
 		return 0, err
 	}

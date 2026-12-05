@@ -195,13 +195,32 @@ func (m *manager) RemoveAccount(ctx context.Context, ref string, unregister bool
 
 func (m *manager) Config() (api.ConfigFile, error) {
 	if m.path == "" {
-		return api.ConfigFile{YAML: config.Sample}, nil
+		values, err := configValues(config.Default())
+		return api.ConfigFile{YAML: config.Sample, Values: values}, err
 	}
 	b, err := os.ReadFile(m.path)
 	if err != nil {
 		return api.ConfigFile{}, err
 	}
-	return api.ConfigFile{Path: m.path, Writable: writable(m.path), YAML: string(b)}, nil
+	cfg, err := config.Parse(b)
+	if err != nil {
+		cfg = m.pool.Config() // the file is broken; show what runs
+	}
+	values, err := configValues(cfg)
+	if err != nil {
+		return api.ConfigFile{}, err
+	}
+	return api.ConfigFile{Path: m.path, Writable: writable(m.path), YAML: string(b), Values: values}, nil
+}
+
+// configValues turns cfg into a map keyed like the YAML file.
+func configValues(cfg *config.Config) (map[string]any, error) {
+	b, err := yaml.Marshal(cfg)
+	if err != nil {
+		return nil, err
+	}
+	var out map[string]any
+	return out, yaml.Unmarshal(b, &out)
 }
 
 var errNoConfigFile = fmt.Errorf("%w: LightWarp runs on built-in defaults; start it with -c FILE to change settings", api.ErrNotSupported)

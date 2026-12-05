@@ -84,6 +84,10 @@ type ConfigFile struct {
 	Path     string `json:"path"` // "" = built-in defaults, nothing to edit
 	Writable bool   `json:"writable"`
 	YAML     string `json:"yaml"`
+	// Values are the settings of the file with defaults filled in, keyed
+	// like the YAML (durations as "10m0s"); they apply after a reload or,
+	// for some keys, a restart.
+	Values map[string]any `json:"values"`
 }
 
 const (

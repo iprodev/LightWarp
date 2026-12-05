@@ -67,9 +67,9 @@ func (b *LightBind) Open(port uint16) ([]conn.ReceiveFunc, uint16, error) {
 	if b.conn != nil {
 		return nil, 0, conn.ErrBindAlreadyOpen
 	}
-	c, err := net.ListenUDP("udp", &net.UDPAddr{Port: int(port)})
+	c, err := netutil.ListenUDP("udp", &net.UDPAddr{Port: int(port)})
 	if err != nil {
-		c, err = net.ListenUDP("udp4", &net.UDPAddr{Port: int(port)})
+		c, err = netutil.ListenUDP("udp4", &net.UDPAddr{Port: int(port)})
 		if err != nil {
 			return nil, 0, err
 		}

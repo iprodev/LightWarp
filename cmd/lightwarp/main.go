@@ -42,6 +42,9 @@ Commands:
   config get KEY           print one setting, e.g. api.token
   config set KEY=VALUE...  change settings in the file (comments are kept)
   link [--host HOST]       print the link that adds this server to the LightWarp app
+  sysproxy on --http ADDR [--socks ADDR] | off | status
+                           point the desktop's system proxy at LightWarp and
+                           put the previous settings back (used by the app)
   version                  print the version
 
 Global flags (accepted by every command):
@@ -77,6 +80,8 @@ func main() {
 		err = cmdStatus(args)
 	case "test":
 		err = cmdTest(args)
+	case "sysproxy":
+		err = cmdSysproxy(args)
 	case "export":
 		err = cmdExport(args)
 	case "rotate", "replace":

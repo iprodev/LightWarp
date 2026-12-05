@@ -211,6 +211,11 @@ health:
 	if req("GET", "/api/config", "", &c); c.YAML != string(b) || !c.Writable {
 		t.Fatalf("config %+v", c)
 	}
+	auth, _ := c.Values["auth"].(map[string]any)
+	proxy, _ := c.Values["proxy"].(map[string]any)
+	if c.Values["count"] != float64(2) || auth["username"] != "alice" || proxy["idle_timeout"] != "10m0s" {
+		t.Fatalf("values %v", c.Values)
+	}
 
 	var lines []logbuf.Entry
 	if req("GET", "/api/logs", "", &lines); len(lines) == 0 {

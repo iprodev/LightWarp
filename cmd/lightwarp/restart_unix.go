@@ -19,6 +19,9 @@ func restartSelf() func() error {
 		}
 		go func() {
 			time.Sleep(500 * time.Millisecond)
+			if beforeRestart != nil {
+				beforeRestart()
+			}
 			_ = syscall.Exec(exe, os.Args, os.Environ())
 		}()
 		return nil

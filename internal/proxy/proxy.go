@@ -172,3 +172,8 @@ func serve(ln net.Listener, log *slog.Logger, g *Guard, handle func(net.Conn, *S
 		}()
 	}
 }
+
+// Relay copies a and b into each other until both directions are done or
+// idle (0 = never), then closes both. Other front-ends (the TUN device) use
+// it to behave like the proxies.
+func Relay(a, b net.Conn, idle time.Duration) { relay(a, b, idle) }

@@ -52,6 +52,10 @@ type Server struct {
 	Manage Manager
 	// TLS serves HTTPS with this certificate (api.tls); nil = plain HTTP.
 	TLS *tls.Certificate
+	// Shutdown stops LightWarp (POST /api/shutdown); nil disables the
+	// endpoint. The app uses it for an engine it cannot signal (one
+	// running with administrator rights for the VPN).
+	Shutdown func()
 
 	live atomic.Pointer[liveSettings]
 	srv  *http.Server
@@ -101,6 +105,15 @@ func (s *Server) Start(addr string) error {
 	mux.HandleFunc("POST /api/slots/{n}/replace", s.auth(s.action(s.Pool.Replace, true)))
 	if s.Reload != nil {
 		mux.HandleFunc("POST /api/reload", s.auth(s.reload))
+	}
+	if s.Shutdown != nil {
+		mux.HandleFunc("POST /api/shutdown", s.auth(func(w http.ResponseWriter, _ *http.Request) {
+			writeJSON(w, http.StatusAccepted, map[string]bool{"stopping": true})
+			go func() {
+				time.Sleep(200 * time.Millisecond) // let the answer out first
+				s.Shutdown()
+			}()
+		}))
 	}
 	if s.Manage != nil {
 		s.routeManager(mux)
