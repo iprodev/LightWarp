@@ -3,6 +3,7 @@ package api
 
 import (
 	"crypto/subtle"
+	"crypto/tls"
 	"encoding/json"
 	"fmt"
 	"log/slog"
@@ -46,6 +47,11 @@ type Server struct {
 	Reload func() (ReloadResult, error)
 	// Bans holds failed token attempts per client address (nil = no bans).
 	Bans *proxy.Guard
+	// Manage enables the full-control endpoints (accounts, config, doctor,
+	// logs, restart); nil leaves them out.
+	Manage Manager
+	// TLS serves HTTPS with this certificate (api.tls); nil = plain HTTP.
+	TLS *tls.Certificate
 
 	live atomic.Pointer[liveSettings]
 	srv  *http.Server
@@ -96,6 +102,9 @@ func (s *Server) Start(addr string) error {
 	if s.Reload != nil {
 		mux.HandleFunc("POST /api/reload", s.auth(s.reload))
 	}
+	if s.Manage != nil {
+		s.routeManager(mux)
+	}
 	if s.Pprof {
 		mux.HandleFunc("GET /debug/pprof/", s.auth(pprof.Index))
 		mux.HandleFunc("GET /debug/pprof/profile", s.auth(pprof.Profile))
@@ -104,6 +113,9 @@ func (s *Server) Start(addr string) error {
 	ln, err := net.Listen("tcp", addr)
 	if err != nil {
 		return err
+	}
+	if s.TLS != nil {
+		ln = tls.NewListener(ln, &tls.Config{Certificates: []tls.Certificate{*s.TLS}, MinVersion: tls.VersionTLS12})
 	}
 	s.srv = &http.Server{Handler: mux, ReadHeaderTimeout: 10 * time.Second, MaxHeaderBytes: 64 << 10,
 		ErrorLog: slog.NewLogLogger(s.Log.Handler(), slog.LevelError)}

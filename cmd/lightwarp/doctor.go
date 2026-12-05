@@ -32,53 +32,22 @@ func cmdDoctor(args []string) error {
 		cfg = config.Default()
 		_ = cfg.Validate()
 	}
-	o := doctor.Options{
-		Config: cfg, ConfigPath: path, Timeout: *timeout,
-		LookupSystem: func(ctx context.Context, host string) ([]netip.Addr, error) {
-			return net.DefaultResolver.LookupNetIP(ctx, "ip", host)
-		},
-		LookupBootstrap: netutil.LookupBootstrap,
-		MasqueSNI:       cfg.Tunnel.Masque.SNI,
-		API:             warp.NewClient(nil),
-		APIHost:         "api.cloudflareclient.com",
-	}
 	// Read the accounts without creating anything (the data directory may
 	// belong to the service user).
 	var store *warp.Store
 	if _, err := os.Stat(cfg.DataDir); err == nil {
 		if s, err := warp.OpenStore(cfg.DataDir); err == nil {
 			store = s
-			o.Store = s
 		}
 	}
-	o.WGEndpoints = cfg.Tunnel.Endpoints
-	if len(o.WGEndpoints) == 0 {
-		if store != nil {
-			for _, a := range store.Active() {
-				if a.Endpoint != "" {
-					o.WGEndpoints = append(o.WGEndpoints, a.Endpoint)
-					break
-				}
-			}
-		}
-		has4, has6 := netutil.HostFamilies()
-		if has4 || !has6 {
-			o.WGEndpoints = append(o.WGEndpoints, pool.FallbackEndpoints[:3]...)
-		}
-		if has6 {
-			o.WGEndpoints = append(o.WGEndpoints, pool.FallbackEndpointsV6[:2]...)
-		}
-	}
-	o.MasqueEndpoints = cfg.Tunnel.Masque.Endpoints
-	if len(o.MasqueEndpoints) == 0 {
-		for _, port := range []int{443, 8443, 4443} {
-			o.MasqueEndpoints = append(o.MasqueEndpoints, net.JoinHostPort(pool.MasqueHosts[0], strconv.Itoa(port)))
-		}
-	}
+	o := doctorOptions(cfg, path, *timeout, store)
 	if cfg.API.Listen != "" {
 		o.ServiceStatus = func(ctx context.Context) (*doctor.Service, error) {
 			c := apiClientFor(cfg)
-			c.base = apiURL(c.base)
+			c.base = c.url(c.base)
+			if err := c.secure(); err != nil {
+				return nil, err
+			}
 			c.hc.Timeout = 5 * time.Second
 			var st pool.Status
 			if err := c.do(http.MethodGet, "/api/status", &st); err != nil {
@@ -137,4 +106,47 @@ func printDoctor(rs []doctor.Result) {
 	default:
 		fmt.Println("All checks passed.")
 	}
+}
+
+// doctorOptions sets up the checks for cfg; ServiceStatus is left to the
+// caller. store may be nil.
+func doctorOptions(cfg *config.Config, path string, timeout time.Duration, store *warp.Store) doctor.Options {
+	o := doctor.Options{
+		Config: cfg, ConfigPath: path, Timeout: timeout,
+		LookupSystem: func(ctx context.Context, host string) ([]netip.Addr, error) {
+			return net.DefaultResolver.LookupNetIP(ctx, "ip", host)
+		},
+		LookupBootstrap: netutil.LookupBootstrap,
+		MasqueSNI:       cfg.Tunnel.Masque.SNI,
+		API:             warp.NewClient(nil),
+		APIHost:         "api.cloudflareclient.com",
+	}
+	if store != nil {
+		o.Store = store
+	}
+	o.WGEndpoints = cfg.Tunnel.Endpoints
+	if len(o.WGEndpoints) == 0 {
+		if store != nil {
+			for _, a := range store.Active() {
+				if a.Endpoint != "" {
+					o.WGEndpoints = append(o.WGEndpoints, a.Endpoint)
+					break
+				}
+			}
+		}
+		has4, has6 := netutil.HostFamilies()
+		if has4 || !has6 {
+			o.WGEndpoints = append(o.WGEndpoints, pool.FallbackEndpoints[:3]...)
+		}
+		if has6 {
+			o.WGEndpoints = append(o.WGEndpoints, pool.FallbackEndpointsV6[:2]...)
+		}
+	}
+	o.MasqueEndpoints = cfg.Tunnel.Masque.Endpoints
+	if len(o.MasqueEndpoints) == 0 {
+		for _, port := range []int{443, 8443, 4443} {
+			o.MasqueEndpoints = append(o.MasqueEndpoints, net.JoinHostPort(pool.MasqueHosts[0], strconv.Itoa(port)))
+		}
+	}
+	return o
 }

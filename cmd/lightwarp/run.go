@@ -19,6 +19,7 @@ import (
 
 	"github.com/iprodev/LightWarp/internal/api"
 	"github.com/iprodev/LightWarp/internal/config"
+	"github.com/iprodev/LightWarp/internal/logbuf"
 	"github.com/iprodev/LightWarp/internal/netutil"
 	"github.com/iprodev/LightWarp/internal/pool"
 	"github.com/iprodev/LightWarp/internal/proxy"
@@ -38,11 +39,7 @@ func cmdRun(args []string) error {
 	path := findConfig(*cfgPath)
 	// load reads the file and applies the command-line overrides; a reload
 	// (SIGHUP) uses it again, so the overrides stay in force.
-	load := func() (*config.Config, error) {
-		cfg, err := config.Load(path)
-		if err != nil {
-			return nil, err
-		}
+	overrides := func(cfg *config.Config) (*config.Config, error) {
 		if *count > 0 {
 			cfg.Count = *count
 		}
@@ -54,6 +51,13 @@ func cmdRun(args []string) error {
 		}
 		return cfg, cfg.Validate()
 	}
+	load := func() (*config.Config, error) {
+		cfg, err := config.Load(path)
+		if err != nil {
+			return nil, err
+		}
+		return overrides(cfg)
+	}
 	cfg, err := load()
 	if err != nil {
 		return err
@@ -63,7 +67,8 @@ func cmdRun(args []string) error {
 	}
 	level := new(slog.LevelVar)
 	level.Set(parseLevel(cfg.LogLevel))
-	log := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: level}))
+	logs := logbuf.New(1000) // recent lines for the app (GET /api/logs)
+	log := slog.New(logs.Handler(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: level})))
 	slog.SetDefault(log)
 
 	shownPath := path
@@ -143,11 +148,30 @@ func cmdRun(args []string) error {
 		apiBans = proxy.NewGuard(apiBanSettings(cfg))
 		srv = &api.Server{Pool: p, Token: cfg.API.Token, Log: log, Auth: [2]string{cfg.Auth.Username, cfg.Auth.Password},
 			Pprof: cfg.API.Pprof, PublicHost: cfg.PublicHost, Bans: apiBans, Reload: reload}
+		srv.Manage = &manager{
+			pool: p, store: store, path: path, reload: reload, logs: logs, started: time.Now(), restart: restartSelf(),
+			load: func(data []byte) (*config.Config, error) {
+				c, err := config.Parse(data)
+				if err != nil {
+					return nil, err
+				}
+				return overrides(c)
+			},
+		}
+		scheme := "http"
+		if cfg.API.TLS {
+			cert, err := api.LoadOrCreateCert(cfg.DataDir)
+			if err != nil {
+				return err
+			}
+			srv.TLS, scheme = &cert, "https"
+			log.Info("management API uses TLS", "fingerprint", api.Fingerprint(cert.Certificate[0]))
+		}
 		if err := srv.Start(cfg.API.Listen); err != nil {
 			return fmt.Errorf("api: %w", err)
 		}
 		defer srv.Close()
-		log.Info("management API listening", "addr", cfg.API.Listen)
+		log.Info("management API listening", "addr", cfg.API.Listen, "scheme", scheme)
 	}
 	if cfg.Pool.Socks != "" {
 		log.Info("rotating SOCKS5 proxy", "addr", cfg.Pool.Socks, "strategy", cfg.Pool.Strategy)

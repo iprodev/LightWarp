@@ -595,6 +595,30 @@ func (p *Pool) apiCall(ctx context.Context, fn func(*warp.Client) error) error {
 
 // register creates a new account.
 func (p *Pool) register(ctx context.Context) (*warp.Account, error) {
+	return p.registerWith(ctx, p.conf().Warp.License)
+}
+
+// RegisterAccount creates a WARP account, directly or through a healthy
+// tunnel when the API is blocked, applies license (warp.license when
+// empty) and stores it; the pool uses it as a spare.
+func (p *Pool) RegisterAccount(ctx context.Context, license string) (*warp.Account, error) {
+	if license == "" {
+		license = p.conf().Warp.License
+	}
+	a, err := p.registerWith(ctx, license)
+	if err != nil {
+		return nil, err
+	}
+	return a, p.store.Add(a)
+}
+
+// WarpAPI calls the WARP API directly, or through a healthy tunnel when the
+// direct call fails.
+func (p *Pool) WarpAPI(ctx context.Context, fn func(*warp.Client) error) error {
+	return p.apiCall(ctx, fn)
+}
+
+func (p *Pool) registerWith(ctx context.Context, license string) (*warp.Account, error) {
 	p.regMu.Lock()
 	defer p.regMu.Unlock()
 	var acc *warp.Account
@@ -605,7 +629,7 @@ func (p *Pool) register(ctx context.Context) (*warp.Account, error) {
 		if err != nil {
 			return err
 		}
-		if lic := p.conf().Warp.License; lic != "" {
+		if lic := license; lic != "" {
 			if err := c.ApplyLicense(rctx, a, lic); err != nil {
 				p.log.Warn("could not apply WARP+ license", "account", a.Short(), "err", err)
 			}
