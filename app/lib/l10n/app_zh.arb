@@ -193,5 +193,9 @@
   "accountsSummary": "{count} 个账户 · {plus} 个 WARP+",
   "haveWarpPlusKey": "有 WARP+ 密钥吗？",
   "warpPlusPromo": "用在账户 #{n} 上，速度更快、隧道更稳定。",
-  "settingsHint": "点击“保存”后生效"
+  "settingsHint": "点击“保存”后生效",
+  "engineOffTitle": "LightWarp 未运行",
+  "engineOffHint": "账户、隧道和设置都在 LightWarp 中。启动它即可查看；在你点击“连接”之前，VPN 保持关闭。",
+  "startLightWarp": "启动 LightWarp",
+  "engineOutput": "LightWarp 最后的输出"
 }

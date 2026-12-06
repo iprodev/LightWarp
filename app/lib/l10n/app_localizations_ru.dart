@@ -75,8 +75,7 @@ class LRu extends L {
   }
 
   @override
-  String get wrongToken =>
-      'Сервер отклонил токен. Получите ссылку заново: sudo lightwarp link';
+  String get wrongToken => 'Сервер отклонил токен. Получите ссылку заново: sudo lightwarp link';
 
   @override
   String get engineRunning => 'LightWarp работает';
@@ -194,15 +193,13 @@ class LRu extends L {
   String get newEndpoint => 'Новый эндпоинт';
 
   @override
-  String get newEndpointHint =>
-      'Тот же аккаунт, другой адрес Cloudflare; часто новый выходной IP';
+  String get newEndpointHint => 'Тот же аккаунт, другой адрес Cloudflare; часто новый выходной IP';
 
   @override
   String get newAccount => 'Новый аккаунт';
 
   @override
-  String get newAccountHint =>
-      'Перевести туннель на запасной или новый аккаунт';
+  String get newAccountHint => 'Перевести туннель на запасной или новый аккаунт';
 
   @override
   String get newAccountTitle => 'Использовать новый аккаунт?';
@@ -215,8 +212,7 @@ class LRu extends L {
   String get addAccounts => 'Добавить';
 
   @override
-  String get noAccounts =>
-      'Аккаунтов пока нет. Зарегистрируйте новый или импортируйте файл.';
+  String get noAccounts => 'Аккаунтов пока нет. Зарегистрируйте новый или импортируйте файл.';
 
   @override
   String get registerNew => 'Зарегистрировать новые';
@@ -246,8 +242,7 @@ class LRu extends L {
   String get importFile => 'Импорт из файла';
 
   @override
-  String get importFileHint =>
-      'WireGuard .conf, wgcf-account.toml, config.json MASQUE или accounts.json';
+  String get importFileHint => 'WireGuard .conf, wgcf-account.toml, config.json MASQUE или accounts.json';
 
   @override
   String get pasteConfig => 'Вставить конфиг';
@@ -352,8 +347,7 @@ class LRu extends L {
   String get shareRemote => 'Разрешить другим устройствам';
 
   @override
-  String get shareHint =>
-      'Порты прокси слушают все адреса, а не только эту машину. Нужны имя пользователя и пароль.';
+  String get shareHint => 'Порты прокси слушают все адреса, а не только эту машину. Нужны имя пользователя и пароль.';
 
   @override
   String get username => 'Имя пользователя';
@@ -365,8 +359,7 @@ class LRu extends L {
   String get passwordHint => 'Для портов прокси; пусто = без входа';
 
   @override
-  String get sharedNeedsPassword =>
-      'Перед тем как разрешить другим устройствам, задайте имя пользователя и пароль.';
+  String get sharedNeedsPassword => 'Перед тем как разрешить другим устройствам, задайте имя пользователя и пароль.';
 
   @override
   String get rotation => 'Ротация';
@@ -403,15 +396,13 @@ class LRu extends L {
   String get uniqueIPs => 'Разные выходные IP';
 
   @override
-  String get uniqueIPsHint =>
-      'Менять туннели с одинаковым выходным IP (по возможности)';
+  String get uniqueIPsHint => 'Менять туннели с одинаковым выходным IP (по возможности)';
 
   @override
   String get antiFilter => 'Шум против блокировок';
 
   @override
-  String get antiFilterHint =>
-      'Отправлять мусорные пакеты перед каждым handshake WireGuard';
+  String get antiFilterHint => 'Отправлять мусорные пакеты перед каждым handshake WireGuard';
 
   @override
   String get endpoints => 'Свои эндпоинты';
@@ -440,8 +431,7 @@ class LRu extends L {
   String get restartLightWarp => 'Перезапустить LightWarp';
 
   @override
-  String get restartMessage =>
-      'Открытые подключения прервутся на несколько секунд.';
+  String get restartMessage => 'Открытые подключения прервутся на несколько секунд.';
 
   @override
   String get doctor => 'Диагностика';
@@ -478,8 +468,7 @@ class LRu extends L {
   String get editConfig => 'Редактировать конфиг';
 
   @override
-  String get editConfigHint =>
-      'Все настройки в YAML; проверяются перед сохранением';
+  String get editConfigHint => 'Все настройки в YAML; проверяются перед сохранением';
 
   @override
   String get discardChanges => 'Отменить изменения?';
@@ -506,8 +495,7 @@ class LRu extends L {
   }
 
   @override
-  String get pasteLinkHelp =>
-      'Вставьте ссылку, которую вывела команда «sudo lightwarp link» на сервере.';
+  String get pasteLinkHelp => 'Вставьте ссылку, которую вывела команда «sudo lightwarp link» на сервере.';
 
   @override
   String get serverLink => 'Ссылка на сервер';
@@ -534,15 +522,13 @@ class LRu extends L {
   String get hostPortRequired => 'Укажите адрес и порт API.';
 
   @override
-  String get fingerprintRequired =>
-      'Для TLS нужен 64-символьный отпечаток сертификата.';
+  String get fingerprintRequired => 'Для TLS нужен 64-символьный отпечаток сертификата.';
 
   @override
   String get welcome => 'Добро пожаловать в LightWarp';
 
   @override
-  String get welcomeRemote =>
-      'Добавьте сервер LightWarp, чтобы управлять им отсюда.';
+  String get welcomeRemote => 'Добавьте сервер LightWarp, чтобы управлять им отсюда.';
 
   @override
   String get language => 'Язык';
@@ -569,8 +555,7 @@ class LRu extends L {
   String get about => 'О приложении';
 
   @override
-  String get aboutText =>
-      'Лёгкий пул SOCKS5- и HTTP-прокси на Cloudflare WARP.';
+  String get aboutText => 'Лёгкий пул SOCKS5- и HTTP-прокси на Cloudflare WARP.';
 
   @override
   String get appVersion => 'Версия приложения';
@@ -609,19 +594,16 @@ class LRu extends L {
   String get onVpn => 'Все приложения на устройстве идут через WARP.';
 
   @override
-  String get onSystemProxy =>
-      'Браузеры и приложения, использующие системный прокси, идут через WARP.';
+  String get onSystemProxy => 'Браузеры и приложения, использующие системный прокси, идут через WARP.';
 
   @override
-  String get onProxyOnly =>
-      'Через WARP идут только приложения, настроенные на прокси ниже.';
+  String get onProxyOnly => 'Через WARP идут только приложения, настроенные на прокси ниже.';
 
   @override
   String get offHint => 'Нажмите, чтобы подключиться через Cloudflare WARP.';
 
   @override
-  String get vpnDenied =>
-      'Android не разрешил VPN. Нажмите «Подключить» и подтвердите запрос.';
+  String get vpnDenied => 'Android не разрешил VPN. Нажмите «Подключить» и подтвердите запрос.';
 
   @override
   String connectFailed(String error) {
@@ -637,8 +619,7 @@ class LRu extends L {
   String get useThisDevice => 'Использовать WARP на этом устройстве';
 
   @override
-  String get adminDenied =>
-      'Права администратора не получены, VPN не запущен. «Системный прокси» работает без них.';
+  String get adminDenied => 'Права администратора не получены, VPN не запущен. «Системный прокси» работает без них.';
 
   @override
   String get vpnNeedsAdmin => 'При подключении запросит права администратора.';
@@ -658,4 +639,17 @@ class LRu extends L {
 
   @override
   String get settingsHint => 'Изменения применяются по кнопке «Сохранить»';
+
+  @override
+  String get engineOffTitle => 'LightWarp выключен';
+
+  @override
+  String get engineOffHint =>
+      'Аккаунты, туннели и настройки хранятся в самом LightWarp. Запустите его, чтобы их увидеть; VPN останется выключенным, пока вы не нажмёте «Подключить».';
+
+  @override
+  String get startLightWarp => 'Запустить LightWarp';
+
+  @override
+  String get engineOutput => 'Последний вывод LightWarp';
 }

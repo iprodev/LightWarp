@@ -155,6 +155,23 @@ abstract class LocalEngine {
 
   Future<void> start() async => launch(await configPath());
 
+  /// Runs the network checks with the engine binary itself, for when the
+  /// engine is not running (or cannot start) and its API is not there.
+  Future<List<DoctorResult>> doctor() async {
+    final r = await Process.run(
+      await binary(),
+      ['doctor', '--json', '-c', await configPath()],
+      stdoutEncoding: utf8,
+      stderrEncoding: utf8,
+    ).timeout(const Duration(seconds: 120));
+    final out = (r.stdout as String).trim();
+    // Exit code 1 only means a check failed; the JSON is still there.
+    if (!out.startsWith('[')) {
+      throw EngineException('${(r.stderr as String).trim()} (exit ${r.exitCode})');
+    }
+    return [for (final j in jsonDecode(out) as List) DoctorResult.fromJson(j as Map)];
+  }
+
   static Future<int> _freePort() async {
     final s = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
     final port = s.port;

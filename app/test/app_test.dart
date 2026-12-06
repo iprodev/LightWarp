@@ -342,6 +342,28 @@ void main() {
     state.dispose();
   });
 
+  testWidgets('pages offer to start LightWarp while it is off', (tester) async {
+    phone(tester);
+    final engine = FakeEngine(wholeDevice: true);
+    final state = await startLocal(tester, engine);
+    await tester.tap(find.text('Accounts'));
+    await tester.pumpAndSettle();
+    expect(find.text('LightWarp is off'), findsOneWidget);
+    expect(find.textContaining('refused'), findsNothing);
+    expect(find.byTooltip('Try again'), findsNothing);
+    await tester.tap(find.text('Start LightWarp'));
+    await settle(tester);
+    expect(engine.calls, ['start']);
+    expect(engine.vpn, VpnState.off, reason: 'starting is not connecting');
+    expect(find.text('LightWarp is off'), findsNothing);
+    expect(find.text('abcd1234'), findsOneWidget);
+
+    await tester.tap(find.text('Settings'));
+    await tester.pumpAndSettle();
+    expect(find.text('LightWarp is off'), findsNothing);
+    state.dispose();
+  });
+
   testWidgets('a system proxy left behind by a crash is restored at start', (tester) async {
     final engine = FakeEngine(wholeDevice: false)..vpn = VpnState.on;
     final state = await startLocal(tester, engine);

@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../l10n/app_localizations.dart';
 import 'api.dart';
+import 'state.dart';
 import 'theme.dart';
 
 /// Green, red or grey dot for a health state (null = not checked yet).
@@ -384,6 +385,53 @@ class ChoiceTile<T> extends StatelessWidget {
         );
         if (picked != null && picked.value != value) onChanged?.call(picked.value);
       },
+    );
+  }
+}
+
+/// Shown on pages that need LightWarp's API while the engine on this device
+/// is off: what that means, and a button to start it (without the VPN).
+class EngineOff extends StatelessWidget {
+  const EngineOff({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final state = AppScope.of(context);
+    final t = L.of(context);
+    final sig = Signal.of(context);
+    final starting = state.engineState == EngineState.starting;
+    return Card(
+      color: sig.heroIdle,
+      margin: const EdgeInsets.fromLTRB(20, 8, 20, 8),
+      child: Padding(
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Icon(Icons.power_settings_new, color: sig.lime, size: 36),
+            const SizedBox(height: 10),
+            Text(
+              t.engineOffTitle,
+              style: Theme.of(context).textTheme.headlineMedium?.copyWith(color: sig.onHero, height: 1.15),
+            ),
+            const SizedBox(height: 6),
+            Text(t.engineOffHint, style: TextStyle(color: sig.onHero.withValues(alpha: 0.86), fontSize: 14)),
+            if (state.engineError.isNotEmpty && !starting) ...[
+              const SizedBox(height: 10),
+              SelectableText(state.engineError, style: TextStyle(color: sig.coral, fontSize: 13)),
+            ],
+            const SizedBox(height: 16),
+            FilledButton.icon(
+              style: FilledButton.styleFrom(backgroundColor: sig.lime, foregroundColor: sig.onLime),
+              onPressed: starting ? null : state.startEngine,
+              icon: starting
+                  ? SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: sig.onLime))
+                  : const Icon(Icons.play_arrow_rounded),
+              label: Text(t.startLightWarp),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

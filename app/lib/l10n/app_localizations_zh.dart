@@ -118,8 +118,7 @@ class LZh extends L {
   String get proxyOnlyOnServer => '这些端口只接受服务器本机的连接。要在这里使用，请在设置中打开“允许其他设备”。';
 
   @override
-  String get androidProxyHint =>
-      '可在支持 SOCKS5 或 HTTP 代理的应用中使用，例如 Telegram 或 Firefox。';
+  String get androidProxyHint => '可在支持 SOCKS5 或 HTTP 代理的应用中使用，例如 Telegram 或 Firefox。';
 
   @override
   String get copyAllLinks => '复制所有代理链接';
@@ -239,8 +238,7 @@ class LZh extends L {
   String get importFile => '导入文件';
 
   @override
-  String get importFileHint =>
-      'WireGuard .conf、wgcf-account.toml、MASQUE config.json 或 accounts.json';
+  String get importFileHint => 'WireGuard .conf、wgcf-account.toml、MASQUE config.json 或 accounts.json';
 
   @override
   String get pasteConfig => '粘贴配置';
@@ -374,8 +372,7 @@ class LZh extends L {
   String get rotationSticky => '每个客户端固定隧道';
 
   @override
-  String get transportHint =>
-      'WireGuard 更快更省资源；MASQUE（UDP 443 上的 HTTP/3）适用于 WireGuard 被封锁的网络。';
+  String get transportHint => 'WireGuard 更快更省资源；MASQUE（UDP 443 上的 HTTP/3）适用于 WireGuard 被封锁的网络。';
 
   @override
   String get ipVersion => '出口 IP 版本';
@@ -483,8 +480,7 @@ class LZh extends L {
   String get editServer => '编辑服务器';
 
   @override
-  String get addServerHelp =>
-      '要管理 LightWarp 服务器，请用 --app 安装（或在服务器上运行“sudo lightwarp link”），然后把链接粘贴到这里。';
+  String get addServerHelp => '要管理 LightWarp 服务器，请用 --app 安装（或在服务器上运行“sudo lightwarp link”），然后把链接粘贴到这里。';
 
   @override
   String removeServerTitle(String name) {
@@ -636,4 +632,16 @@ class LZh extends L {
 
   @override
   String get settingsHint => '点击“保存”后生效';
+
+  @override
+  String get engineOffTitle => 'LightWarp 未运行';
+
+  @override
+  String get engineOffHint => '账户、隧道和设置都在 LightWarp 中。启动它即可查看；在你点击“连接”之前，VPN 保持关闭。';
+
+  @override
+  String get startLightWarp => '启动 LightWarp';
+
+  @override
+  String get engineOutput => 'LightWarp 最后的输出';
 }

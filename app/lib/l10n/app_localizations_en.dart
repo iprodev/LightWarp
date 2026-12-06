@@ -75,8 +75,7 @@ class LEn extends L {
   }
 
   @override
-  String get wrongToken =>
-      'The server refused the token. Copy the link again with: sudo lightwarp link';
+  String get wrongToken => 'The server refused the token. Copy the link again with: sudo lightwarp link';
 
   @override
   String get engineRunning => 'LightWarp is running';
@@ -120,8 +119,7 @@ class LEn extends L {
       'These ports accept connections only on the server itself. Turn on “Allow other devices” in Settings to use them from here.';
 
   @override
-  String get androidProxyHint =>
-      'Use it in apps that support a SOCKS5 or HTTP proxy, such as Telegram or Firefox.';
+  String get androidProxyHint => 'Use it in apps that support a SOCKS5 or HTTP proxy, such as Telegram or Firefox.';
 
   @override
   String get copyAllLinks => 'Copy all proxy links';
@@ -194,8 +192,7 @@ class LEn extends L {
   String get newEndpoint => 'New endpoint';
 
   @override
-  String get newEndpointHint =>
-      'Same account, another Cloudflare address; often a new exit IP';
+  String get newEndpointHint => 'Same account, another Cloudflare address; often a new exit IP';
 
   @override
   String get newAccount => 'New account';
@@ -229,8 +226,7 @@ class LEn extends L {
   String get warpPlusKeyOptional => 'WARP+ key (optional)';
 
   @override
-  String get registerRateHint =>
-      'Cloudflare allows only a few registrations in a row; LightWarp waits between them.';
+  String get registerRateHint => 'Cloudflare allows only a few registrations in a row; LightWarp waits between them.';
 
   @override
   String get register => 'Register';
@@ -244,8 +240,7 @@ class LEn extends L {
   String get importFile => 'Import a file';
 
   @override
-  String get importFileHint =>
-      'WireGuard .conf, wgcf-account.toml, MASQUE config.json or accounts.json';
+  String get importFileHint => 'WireGuard .conf, wgcf-account.toml, MASQUE config.json or accounts.json';
 
   @override
   String get pasteConfig => 'Paste a config';
@@ -363,8 +358,7 @@ class LEn extends L {
   String get passwordHint => 'For the proxy ports; empty = no login';
 
   @override
-  String get sharedNeedsPassword =>
-      'Set a username and password before allowing other devices.';
+  String get sharedNeedsPassword => 'Set a username and password before allowing other devices.';
 
   @override
   String get rotation => 'Rotation';
@@ -401,15 +395,13 @@ class LEn extends L {
   String get uniqueIPs => 'Different exit IPs';
 
   @override
-  String get uniqueIPsHint =>
-      'Change tunnels that share an exit IP (best effort)';
+  String get uniqueIPsHint => 'Change tunnels that share an exit IP (best effort)';
 
   @override
   String get antiFilter => 'Anti-filtering noise';
 
   @override
-  String get antiFilterHint =>
-      'Send junk packets before each WireGuard handshake';
+  String get antiFilterHint => 'Send junk packets before each WireGuard handshake';
 
   @override
   String get endpoints => 'Custom endpoints';
@@ -438,8 +430,7 @@ class LEn extends L {
   String get restartLightWarp => 'Restart LightWarp';
 
   @override
-  String get restartMessage =>
-      'Open connections are interrupted for a few seconds.';
+  String get restartMessage => 'Open connections are interrupted for a few seconds.';
 
   @override
   String get doctor => 'Diagnostics';
@@ -448,8 +439,7 @@ class LEn extends L {
   String get doctorHint => 'What blocks WARP on this network';
 
   @override
-  String get doctorRunning =>
-      'Checking clock, DNS, UDP, QUIC and the WARP API…';
+  String get doctorRunning => 'Checking clock, DNS, UDP, QUIC and the WARP API…';
 
   @override
   String get doctorAllGood => 'No problems found';
@@ -504,8 +494,7 @@ class LEn extends L {
   }
 
   @override
-  String get pasteLinkHelp =>
-      'Paste the link that “sudo lightwarp link” printed on the server.';
+  String get pasteLinkHelp => 'Paste the link that “sudo lightwarp link” printed on the server.';
 
   @override
   String get serverLink => 'Server link';
@@ -532,8 +521,7 @@ class LEn extends L {
   String get hostPortRequired => 'Enter the address and the API port.';
 
   @override
-  String get fingerprintRequired =>
-      'TLS needs the 64-character certificate fingerprint.';
+  String get fingerprintRequired => 'TLS needs the 64-character certificate fingerprint.';
 
   @override
   String get welcome => 'Welcome to LightWarp';
@@ -566,8 +554,7 @@ class LEn extends L {
   String get about => 'About';
 
   @override
-  String get aboutText =>
-      'A light pool of SOCKS5 and HTTP proxies over Cloudflare WARP.';
+  String get aboutText => 'A light pool of SOCKS5 and HTTP proxies over Cloudflare WARP.';
 
   @override
   String get appVersion => 'App version';
@@ -606,19 +593,16 @@ class LEn extends L {
   String get onVpn => 'All apps on this device go through WARP.';
 
   @override
-  String get onSystemProxy =>
-      'Browsers and apps that follow the system proxy go through WARP.';
+  String get onSystemProxy => 'Browsers and apps that follow the system proxy go through WARP.';
 
   @override
-  String get onProxyOnly =>
-      'Only apps you set to use the proxy below go through WARP.';
+  String get onProxyOnly => 'Only apps you set to use the proxy below go through WARP.';
 
   @override
   String get offHint => 'Tap to connect through Cloudflare WARP.';
 
   @override
-  String get vpnDenied =>
-      'Android did not allow the VPN. Tap Connect and accept the request.';
+  String get vpnDenied => 'Android did not allow the VPN. Tap Connect and accept the request.';
 
   @override
   String connectFailed(String error) {
@@ -638,8 +622,7 @@ class LEn extends L {
       'Administrator permission was not given, so the VPN did not start. “System proxy” connects without it.';
 
   @override
-  String get vpnNeedsAdmin =>
-      'Asks for administrator permission when you connect.';
+  String get vpnNeedsAdmin => 'Asks for administrator permission when you connect.';
 
   @override
   String accountsSummary(int count, int plus) {
@@ -656,4 +639,17 @@ class LEn extends L {
 
   @override
   String get settingsHint => 'Changes apply when you tap Save';
+
+  @override
+  String get engineOffTitle => 'LightWarp is off';
+
+  @override
+  String get engineOffHint =>
+      'Accounts, tunnels and settings live in LightWarp itself. Start it to see them; the VPN stays off until you tap Connect.';
+
+  @override
+  String get startLightWarp => 'Start LightWarp';
+
+  @override
+  String get engineOutput => 'LightWarp\'s last output';
 }

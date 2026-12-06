@@ -177,7 +177,10 @@ class _SettingsPageState extends State<SettingsPage> {
         padding: const EdgeInsets.only(bottom: 96),
         children: [
           PageHeader(title: t.tabSettings, subtitle: editable ? t.settingsHint : null),
-          if (cfg == null && _error.isNotEmpty) ErrorView(message: _error, onRetry: _load),
+          if (cfg == null && state.localOff)
+            const EngineOff()
+          else if (cfg == null && _error.isNotEmpty)
+            ErrorView(message: _error, onRetry: _load),
           if (cfg == null && _error.isEmpty && state.connected)
             const Padding(
               padding: EdgeInsets.all(24),

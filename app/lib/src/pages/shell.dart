@@ -53,7 +53,7 @@ class _ShellState extends State<Shell> {
       systemOverlayStyle: onHero ? SystemUiOverlayStyle.light : null,
       title: _ServerTitle(color: onHero ? sig.onHero : null),
       actions: [
-        if (!state.connected && state.current != null)
+        if (!state.connected && state.current != null && !state.localOff)
           IconButton(tooltip: t.retry, onPressed: state.refresh, icon: const Icon(Icons.refresh)),
       ],
     );
