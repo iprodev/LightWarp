@@ -32,10 +32,14 @@ jobs:
         run: GOARCH=386 go test -count=1 ./...
       - name: govulncheck
         run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
+      # Builds run for pull requests only: a merge to main was already
+      # built as its pull request, and a release builds its own.
       - name: cross-compile
+        if: github.event_name == 'pull_request'
         run: scripts/build-release.sh ci
 
   docker:
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
