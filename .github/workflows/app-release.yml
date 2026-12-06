@@ -20,6 +20,7 @@ on:
 
 permissions:
   contents: write
+  actions: read
 
 env:
   FLUTTER_VERSION: "3.50.2"
@@ -36,6 +37,7 @@ jobs:
           fetch-depth: 0
       - id: v
         env:
+          GH_TOKEN: ${{ github.token }}
           BUMP: ${{ inputs.bump }}
           EXACT: ${{ inputs.version }}
         run: |
@@ -60,6 +62,15 @@ jobs:
           if git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then
             echo "::error::tag $tag already exists"; exit 1
           fi
+          # The tests already ran on this commit (App CI); a release builds
+          # without running them again, so it waits for them to pass.
+          ci="$(gh run list --workflow app-ci.yml --commit "$GITHUB_SHA" --json status,conclusion \
+            --jq 'if length == 0 then "" else (.[0] | "\(.status)/\(.conclusion)") end' || true)"
+          case "$ci" in
+            completed/success | "") ;; # "": the commit changed nothing App CI checks
+            completed/*) echo "::error::App CI failed on this commit ($ci)"; exit 1 ;;
+            *) echo "::error::App CI is still running on this commit; release when it passes"; exit 1 ;;
+          esac
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           echo "### LightWarp app $version" >> "$GITHUB_STEP_SUMMARY"

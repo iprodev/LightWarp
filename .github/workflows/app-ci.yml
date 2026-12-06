@@ -58,8 +58,11 @@ jobs:
           grep -q -- '--- PASS: TestSystemVPN' vpn.txt
           grep -q -- '--- PASS: TestPinnedSockets' vpn.txt
 
+  # Pull requests only: a merge to main was already built as its pull
+  # request, and a release builds its own (signed, with its version).
   build:
     needs: test
+    if: github.event_name == 'pull_request'
     strategy:
       fail-fast: false
       matrix:
