@@ -414,6 +414,9 @@ class LRu extends L {
   String get settingsSaved => 'Сохранено и применено';
 
   @override
+  String get settingsSavedOffline => 'Сохранено. LightWarp применит это при следующем запуске.';
+
+  @override
   String get restartNeeded => 'Нужен перезапуск';
 
   @override
@@ -645,7 +648,7 @@ class LRu extends L {
 
   @override
   String get engineOffHint =>
-      'Аккаунты, туннели и настройки хранятся в самом LightWarp. Запустите его, чтобы их увидеть; VPN останется выключенным, пока вы не нажмёте «Подключить».';
+      'Туннели и живой журнал есть только пока LightWarp работает. Запустите его, чтобы их увидеть; VPN не включится, пока вы не нажмёте «Подключить».';
 
   @override
   String get startLightWarp => 'Запустить LightWarp';

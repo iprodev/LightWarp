@@ -4,7 +4,9 @@
 @TestOn('linux || mac-os || windows')
 library;
 
+import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lightwarp_app/src/api.dart';
@@ -83,6 +85,51 @@ void main() {
       await engine.stop();
       expect(await engine.isRunning(), isFalse);
       await expectLater(api.status(), throwsA(isA<ApiException>()));
+    },
+    skip: bin == null ? 'no engine binary (tool/build_engine.sh)' : false,
+    timeout: const Timeout(Duration(minutes: 1)),
+  );
+
+  test(
+    'accounts and settings while the engine is off',
+    () async {
+      final root = await Directory.systemTemp.createTemp('lw-offline');
+      addTearDown(() => root.delete(recursive: true));
+      final engine = _TmpEngine(root, bin!);
+      final server = await engine.prepare();
+      final api = ApiClient(server.endpoint)..offline = engine.manage;
+      addTearDown(api.close);
+
+      await expectLater(api.status(), throwsA(isA<ApiException>().having((e) => e.down, 'down', isTrue)));
+      expect(await api.accounts(), isEmpty);
+
+      final cfg = await api.config();
+      expect(cfg.path, await engine.configPath());
+      expect(cfg.editable, isTrue);
+      expect(cfg.get('count'), 2);
+      await api.patchConfig({'count': 3, 'warp.auto_register': false});
+      expect(File(cfg.path).readAsStringSync(), contains('count: 3'));
+      expect((await api.config()).get('count'), 3);
+      await expectLater(
+        api.patchConfig({'count': 0}),
+        throwsA(isA<ApiException>().having((e) => e.status, 'status', 400)),
+      );
+
+      // A WireGuard file, imported without Cloudflare.
+      String key() => base64.encode(List.generate(32, (_) => Random().nextInt(256)));
+      final res = await api.importAccounts(
+        '[Interface]\nPrivateKey = ${key()}\nAddress = 172.16.0.2/32\n\n'
+        '[Peer]\nPublicKey = ${key()}\nEndpoint = 162.159.192.1:2408\nAllowedIPs = 0.0.0.0/0\n',
+      );
+      expect(res.added, hasLength(1));
+      final accounts = await api.accounts();
+      expect(accounts.single.id, res.added.single.id);
+      expect(accounts.single.slot, 0, reason: 'no tunnels while off');
+
+      await expectLater(api.removeAccount('9'), throwsA(isA<ApiException>().having((e) => e.status, 'status', 400)));
+      await api.removeAccount(accounts.single.id);
+      expect(await api.accounts(), isEmpty);
+      expect(await engine.isRunning(), isFalse, reason: 'nothing started the engine');
     },
     skip: bin == null ? 'no engine binary (tool/build_engine.sh)' : false,
     timeout: const Timeout(Duration(minutes: 1)),

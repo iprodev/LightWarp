@@ -842,6 +842,12 @@ abstract class L {
   /// **'Saved and applied'**
   String get settingsSaved;
 
+  /// No description provided for @settingsSavedOffline.
+  ///
+  /// In en, this message translates to:
+  /// **'Saved. LightWarp uses it from its next start.'**
+  String get settingsSavedOffline;
+
   /// No description provided for @restartNeeded.
   ///
   /// In en, this message translates to:
@@ -1271,7 +1277,7 @@ abstract class L {
   /// No description provided for @engineOffHint.
   ///
   /// In en, this message translates to:
-  /// **'Accounts, tunnels and settings live in LightWarp itself. Start it to see them; the VPN stays off until you tap Connect.'**
+  /// **'Tunnels and the live log exist only while LightWarp runs. Start it to see them; the VPN stays off until you tap Connect.'**
   String get engineOffHint;
 
   /// No description provided for @startLightWarp.

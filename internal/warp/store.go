@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 )
@@ -341,7 +342,13 @@ func (s *Store) Find(ref string) (*Account, int, error) {
 	var found *Account
 	pos := 0
 	for i, a := range all {
-		if a.ID == ref || (len(ref) >= 4 && len(a.ID) >= len(ref) && a.ID[:len(ref)] == ref) {
+		// An account without a device ID (imported from a WireGuard file)
+		// goes by its public key, as Short shows it.
+		id := a.ID
+		if id == "" {
+			id = a.PrivateKey.Public().String()
+		}
+		if id == ref || (len(ref) >= 4 && strings.HasPrefix(id, ref)) {
 			if found != nil {
 				return nil, 0, fmt.Errorf("%q matches more than one account", ref)
 			}

@@ -138,13 +138,17 @@ class _SettingsPageState extends State<SettingsPage> {
       return;
     }
     final state = AppScope.read(context);
+    // Saved to the file while LightWarp is off; it reads it when it starts.
+    final off = !state.connected;
     setState(() => _saving = true);
     try {
       final res = await state.client!.patchConfig(changes);
       await _load();
       await state.refresh();
       if (!mounted) return;
-      if (res.restart.isEmpty) {
+      if (off) {
+        showMessage(context, t.settingsSavedOffline);
+      } else if (res.restart.isEmpty) {
         showMessage(context, t.settingsSaved);
       } else if (await confirm(
         context,
@@ -177,11 +181,8 @@ class _SettingsPageState extends State<SettingsPage> {
         padding: const EdgeInsets.only(bottom: 96),
         children: [
           PageHeader(title: t.tabSettings, subtitle: editable ? t.settingsHint : null),
-          if (cfg == null && state.localOff)
-            const EngineOff()
-          else if (cfg == null && _error.isNotEmpty)
-            ErrorView(message: _error, onRetry: _load),
-          if (cfg == null && _error.isEmpty && state.connected)
+          if (cfg == null && _error.isNotEmpty) ErrorView(message: _error, onRetry: _load),
+          if (cfg == null && _error.isEmpty && (state.connected || state.isLocal))
             const Padding(
               padding: EdgeInsets.all(24),
               child: Center(child: CircularProgressIndicator()),

@@ -413,6 +413,9 @@ class LEn extends L {
   String get settingsSaved => 'Saved and applied';
 
   @override
+  String get settingsSavedOffline => 'Saved. LightWarp uses it from its next start.';
+
+  @override
   String get restartNeeded => 'Restart needed';
 
   @override
@@ -645,7 +648,7 @@ class LEn extends L {
 
   @override
   String get engineOffHint =>
-      'Accounts, tunnels and settings live in LightWarp itself. Start it to see them; the VPN stays off until you tap Connect.';
+      'Tunnels and the live log exist only while LightWarp runs. Start it to see them; the VPN stays off until you tap Connect.';
 
   @override
   String get startLightWarp => 'Start LightWarp';

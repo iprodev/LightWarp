@@ -16,11 +16,25 @@ class FakeApi extends ApiClient {
   /// Whether the engine answers (null: always).
   final bool Function()? up;
 
+  bool get _down => up != null && !up!();
+
   @override
   Future<Status> status() async {
-    if (up != null && !up!()) throw ApiException('connection refused');
+    if (_down) throw ApiException('connection refused', down: true);
     return _status();
   }
+
+  // Nothing listens while the engine is off: the client falls back to
+  // [offline] (the engine binary).
+  @override
+  Future<dynamic> send(
+    String method,
+    String path, {
+    Map<String, String>? query,
+    Object? json,
+    String? body,
+    Duration timeout = const Duration(seconds: 20),
+  }) async => throw ApiException('connection refused', down: _down);
 
   Future<Status> _status() async => Status.fromJson({
     'version': 'v0.4.0',
@@ -80,32 +94,29 @@ class FakeApi extends ApiClient {
   });
 
   @override
-  Future<List<Account>> accounts() async => [
-    Account.fromJson({'index': 1, 'id': 'abcd1234', 'type': 'free', 'tunnel': 'wireguard', 'state': 'ok', 'slot': 1}),
-  ];
+  Future<List<Account>> accounts() async => _down
+      ? super.accounts()
+      : [
+          Account.fromJson({
+            'index': 1,
+            'id': 'abcd1234',
+            'type': 'free',
+            'tunnel': 'wireguard',
+            'state': 'ok',
+            'slot': 1,
+          }),
+        ];
 
   @override
-  Future<ConfigFile> config() async => ConfigFile.fromJson({
-    'path': '/etc/lightwarp/config.yaml',
-    'writable': true,
-    'yaml': 'count: 2\n',
-    'values': {
-      'count': 2,
-      'listen': '127.0.0.1',
-      'auth': {'username': '', 'password': ''},
-      'pool': {'socks': '127.0.0.1:40000', 'http': '127.0.0.1:41000', 'strategy': 'round_robin'},
-      'tunnel': {
-        'transport': 'wireguard',
-        'ip_preference': 'auto',
-        'endpoints': [],
-        'noise': {'count': 0},
-      },
-      'unique_ip': {'enabled': false},
-    },
-  });
+  Future<List<Account>> register(int count, {String license = ''}) async =>
+      _down ? super.register(count, license: license) : [];
+
+  @override
+  Future<ConfigFile> config() async => _down ? super.config() : ConfigFile.fromJson(configJson);
 
   @override
   Future<ReloadResult> patchConfig(Map<String, Object?> values) async {
+    if (_down) return super.patchConfig(values);
     patches.add(values);
     return ReloadResult.fromJson({
       'changed': ['tunnel'],
@@ -113,6 +124,25 @@ class FakeApi extends ApiClient {
     });
   }
 }
+
+const configJson = {
+  'path': '/etc/lightwarp/config.yaml',
+  'writable': true,
+  'yaml': 'count: 2\n',
+  'values': {
+    'count': 2,
+    'listen': '127.0.0.1',
+    'auth': {'username': '', 'password': ''},
+    'pool': {'socks': '127.0.0.1:40000', 'http': '127.0.0.1:41000', 'strategy': 'round_robin'},
+    'tunnel': {
+      'transport': 'wireguard',
+      'ip_preference': 'auto',
+      'endpoints': [],
+      'noise': {'count': 0},
+    },
+    'unique_ip': {'enabled': false},
+  },
+};
 
 /// The engine on this device, without a binary: Android's VPN when
 /// [wholeDevice], else a desktop with the system proxy.
@@ -168,6 +198,27 @@ class FakeEngine extends LocalEngine {
 
   @override
   Future<VpnState> vpnState() async => vpn;
+
+  /// `lightwarp manage` requests answered while the engine is off.
+  final managed = <String>[];
+
+  @override
+  Future<dynamic> manage(List<String> args, {String? input}) async {
+    managed.add([...args, ?input].join(" "));
+    return switch (args.first) {
+      'accounts' => [
+        {'index': 1, 'id': 'off12345', 'type': 'free', 'tunnel': 'wireguard', 'state': 'ok'},
+      ],
+      'register' => {
+        'added': [
+          {'index': 2, 'id': 'new12345', 'type': 'free', 'tunnel': 'wireguard', 'state': 'ok'},
+        ],
+      },
+      'config' => configJson,
+      'config-patch' => {'changed': null},
+      _ => throw ApiException('unexpected ${args.first}', status: 400),
+    };
+  }
 }
 
 Future<AppState> startLocal(WidgetTester tester, FakeEngine engine) async {
@@ -342,25 +393,62 @@ void main() {
     state.dispose();
   });
 
-  testWidgets('pages offer to start LightWarp while it is off', (tester) async {
+  testWidgets('accounts and settings work while LightWarp is off', (tester) async {
     phone(tester);
     final engine = FakeEngine(wholeDevice: true);
     final state = await startLocal(tester, engine);
     await tester.tap(find.text('Accounts'));
     await tester.pumpAndSettle();
-    expect(find.text('LightWarp is off'), findsOneWidget);
+    expect(find.text('off12345'), findsOneWidget);
+    expect(find.text('LightWarp is off'), findsNothing);
     expect(find.textContaining('refused'), findsNothing);
+
+    await tester.tap(find.widgetWithText(FilledButton, 'Register'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Register').last);
+    await tester.pumpAndSettle();
+    expect(find.text('Accounts registered: 1.'), findsOneWidget);
+    expect(engine.managed, containsAllInOrder(['accounts', 'register 1', 'accounts']));
+    await tester.pump(const Duration(seconds: 5)); // the message goes away
+
+    await tester.tap(find.text('Settings'));
+    await tester.pumpAndSettle();
+    expect(find.text('LightWarp is off'), findsNothing);
+    await tester.scrollUntilVisible(
+      find.text('MASQUE'),
+      200,
+      scrollable: find.descendant(of: find.byType(SettingsPage), matching: find.byType(Scrollable)).first,
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('MASQUE'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    expect(engine.managed, contains('config-patch {"tunnel.transport":"masque"}'));
+    expect(find.text('Saved. LightWarp uses it from its next start.'), findsOneWidget);
+    expect(engine.calls, isEmpty, reason: 'nothing started the engine');
+    state.dispose();
+  });
+
+  testWidgets('pages that need LightWarp running offer to start it', (tester) async {
+    phone(tester);
+    final engine = FakeEngine(wholeDevice: true);
+    final state = await startLocal(tester, engine);
+    await tester.tap(find.text('Tunnels'));
+    await tester.pumpAndSettle();
+    expect(find.text('LightWarp is off'), findsOneWidget);
     expect(find.byTooltip('Try again'), findsNothing);
     await tester.tap(find.text('Start LightWarp'));
     await settle(tester);
     expect(engine.calls, ['start']);
     expect(engine.vpn, VpnState.off, reason: 'starting is not connecting');
     expect(find.text('LightWarp is off'), findsNothing);
-    expect(find.text('abcd1234'), findsOneWidget);
+    expect(find.text('104.28.1.2'), findsOneWidget);
 
-    await tester.tap(find.text('Settings'));
+    // Accounts now come from the running engine, with their tunnels.
+    await tester.tap(find.text('Accounts'));
     await tester.pumpAndSettle();
-    expect(find.text('LightWarp is off'), findsNothing);
+    expect(find.text('abcd1234'), findsOneWidget);
     state.dispose();
   });
 

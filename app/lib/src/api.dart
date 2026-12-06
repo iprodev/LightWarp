@@ -7,11 +7,15 @@ import 'package:crypto/crypto.dart';
 
 /// An error from the API or the connection, with a message for the user.
 class ApiException implements Exception {
-  ApiException(this.message, {this.status = 0});
+  ApiException(this.message, {this.status = 0, this.down = false});
   final String message;
 
   /// HTTP status; 0 when the server could not be reached.
   final int status;
+
+  /// The request never got to LightWarp: nothing answered at its address
+  /// (it is not running), so it is safe to send it another way.
+  final bool down;
 
   bool get unreachable => status == 0;
   bool get unauthorized => status == 401 || status == 429;
@@ -46,11 +50,19 @@ class Endpoint {
 /// SHA-256 fingerprint of a certificate, as `lightwarp link` prints it.
 String certFingerprint(X509Certificate cert) => sha256.convert(cert.der).toString();
 
+/// Runs `lightwarp manage ARGS` and returns its JSON (see LocalEngine).
+typedef ManageRunner = Future<dynamic> Function(List<String> args, {String? input});
+
 class ApiClient {
   ApiClient(this.endpoint) : _http = _makeClient(endpoint);
 
   final Endpoint endpoint;
   final HttpClient _http;
+
+  /// Answers account and settings requests with the engine binary while
+  /// LightWarp is off on this device, so those pages keep working without
+  /// connecting. Set for the local server only.
+  ManageRunner? offline;
 
   static HttpClient _makeClient(Endpoint e) {
     // No CA is trusted: every certificate goes to badCertificateCallback,
@@ -69,7 +81,31 @@ class ApiClient {
 
   void close() => _http.close(force: true);
 
+  /// Sends a request. With [manage] (the same request as `lightwarp
+  /// manage` arguments, with [manageInput] or [body] on its stdin) and
+  /// [offline] set, a LightWarp that is not running answers through the
+  /// engine binary instead.
   Future<dynamic> _call(
+    String method,
+    String path, {
+    Map<String, String>? query,
+    Object? json,
+    String? body,
+    Duration timeout = const Duration(seconds: 20),
+    List<String>? manage,
+    String? manageInput,
+  }) async {
+    try {
+      return await send(method, path, query: query, json: json, body: body, timeout: timeout);
+    } on ApiException catch (e) {
+      final run = offline;
+      if (manage == null || run == null || !e.down) rethrow;
+      return run(manage, input: manageInput ?? body);
+    }
+  }
+
+  /// One HTTP request to the API (tests replace it).
+  Future<dynamic> send(
     String method,
     String path, {
     Map<String, String>? query,
@@ -78,7 +114,12 @@ class ApiClient {
     Duration timeout = const Duration(seconds: 20),
   }) async {
     try {
-      final req = await _http.openUrl(method, endpoint.uri(path, query));
+      final HttpClientRequest req;
+      try {
+        req = await _http.openUrl(method, endpoint.uri(path, query));
+      } on SocketException catch (e) {
+        throw ApiException(e.osError?.message ?? e.message, down: true);
+      }
       if (endpoint.token.isNotEmpty) {
         req.headers.set(HttpHeaders.authorizationHeader, 'Bearer ${endpoint.token}');
       }
@@ -139,7 +180,7 @@ class ApiClient {
       ProxyLinks.fromJson(await _call('GET', '/api/export', query: {'format': 'json', 'host': ?host}) as Map);
 
   Future<List<Account>> accounts() async => [
-    for (final a in await _call('GET', '/api/accounts') as List) Account.fromJson(a as Map),
+    for (final a in await _call('GET', '/api/accounts', manage: ['accounts']) as List) Account.fromJson(a as Map),
   ];
 
   /// Registers [count] accounts; a partial result throws [RegisterError].
@@ -150,6 +191,7 @@ class ApiClient {
         '/api/accounts',
         json: {'count': count, 'license': license},
         timeout: Duration(seconds: 60 + count * 50),
+        manage: ['register', '$count', if (license.isNotEmpty) license],
       ) as Map;
       final added = [for (final a in data['added'] as List? ?? []) Account.fromJson(a as Map)];
       if (data['error'] is String) {
@@ -163,7 +205,8 @@ class ApiClient {
   }
 
   Future<ImportResult> importAccounts(String data) async => ImportResult.fromJson(
-    await _call('POST', '/api/accounts/import', body: data, timeout: const Duration(seconds: 60)) as Map,
+    await _call('POST', '/api/accounts/import', body: data, timeout: const Duration(seconds: 60), manage: ['import'])
+        as Map,
   );
 
   Future<Account> applyLicense(String ref, String key) async => Account.fromJson(
@@ -172,6 +215,7 @@ class ApiClient {
       '/api/accounts/${Uri.encodeComponent(ref)}/license',
       json: {'key': key},
       timeout: const Duration(seconds: 60),
+      manage: ['license', ref, key],
     ) as Map,
   );
 
@@ -180,15 +224,18 @@ class ApiClient {
     '/api/accounts/${Uri.encodeComponent(ref)}',
     query: {if (unregister) 'unregister': 'true'},
     timeout: const Duration(seconds: 60),
+    manage: ['remove', ref, if (unregister) 'unregister'],
   );
 
-  Future<ConfigFile> config() async => ConfigFile.fromJson(await _call('GET', '/api/config') as Map);
+  Future<ConfigFile> config() async =>
+      ConfigFile.fromJson(await _call('GET', '/api/config', manage: ['config']) as Map);
 
-  Future<ReloadResult> patchConfig(Map<String, Object?> values) async =>
-      ReloadResult.fromJson(await _call('PATCH', '/api/config', json: values) as Map);
+  Future<ReloadResult> patchConfig(Map<String, Object?> values) async => ReloadResult.fromJson(
+    await _call('PATCH', '/api/config', json: values, manage: ['config-patch'], manageInput: jsonEncode(values)) as Map,
+  );
 
   Future<ReloadResult> saveConfig(String yaml) async =>
-      ReloadResult.fromJson(await _call('PUT', '/api/config', body: yaml) as Map);
+      ReloadResult.fromJson(await _call('PUT', '/api/config', body: yaml, manage: ['config-save']) as Map);
 
   Future<ReloadResult> reload() async => ReloadResult.fromJson(await _call('POST', '/api/reload') as Map);
 

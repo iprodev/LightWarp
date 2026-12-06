@@ -191,4 +191,11 @@ func TestImportWgcfAccountAndStore(t *testing.T) {
 	if s2.All()[0] != repl || len(s2.All()) != 2 {
 		t.Fatal("replace did not keep the slot order")
 	}
+	// Without a device ID an account goes by the ID Short shows.
+	if found, idx, err := s2.Find(repl.Short()); err != nil || idx != 1 || found != repl {
+		t.Fatalf("find %s: %v %d", repl.Short(), err, idx)
+	}
+	if found, _, err := s2.Find(a2.Short()); err != nil || found.PrivateKey != a2.PrivateKey {
+		t.Fatalf("find %s: %v", a2.Short(), err)
+	}
 }

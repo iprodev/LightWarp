@@ -45,6 +45,8 @@ Commands:
   sysproxy on --http ADDR [--socks ADDR] | off | status
                            point the desktop's system proxy at LightWarp and
                            put the previous settings back (used by the app)
+  manage OPERATION         accounts and settings as JSON while LightWarp is
+                           off (used by the app)
   version                  print the version
 
 Global flags (accepted by every command):
@@ -82,6 +84,8 @@ func main() {
 		err = cmdTest(args)
 	case "sysproxy":
 		err = cmdSysproxy(args)
+	case "manage":
+		err = cmdManage(args)
 	case "export":
 		err = cmdExport(args)
 	case "rotate", "replace":

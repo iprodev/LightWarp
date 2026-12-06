@@ -415,6 +415,9 @@ class LCkb extends L {
   String get settingsSaved => 'پاشەکەوت و جێبەجێ کرا';
 
   @override
+  String get settingsSavedOffline => 'پاشەکەوت کرا. LightWarp لە دەستپێکردنی داهاتوودا بەکاری دەهێنێت.';
+
+  @override
   String get restartNeeded => 'پێویستی بە دەستپێکردنەوە هەیە';
 
   @override
@@ -646,7 +649,7 @@ class LCkb extends L {
 
   @override
   String get engineOffHint =>
-      'هەژمار، تونێل و ڕێکخستنەکان لەناو خودی LightWarp دان. بۆ بینینیان دەستی پێبکە؛ VPN کوژاوە دەمێنێت تا «پەیوەندی» لێنەدەیت.';
+      'تونێلەکان و تۆماری ڕاستەوخۆ تەنها کاتێک هەن کە LightWarp کار دەکات. بۆ بینینیان دەستی پێبکە؛ VPN کوژاوە دەمێنێت تا «پەیوەندی» لێنەدەیت.';
 
   @override
   String get startLightWarp => 'دەستپێکردنی LightWarp';
