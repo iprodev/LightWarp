@@ -75,8 +75,7 @@ class LFa extends L {
   }
 
   @override
-  String get wrongToken =>
-      'سرور توکن را نپذیرفت. لینک را دوباره بگیرید: sudo lightwarp link';
+  String get wrongToken => 'سرور توکن را نپذیرفت. لینک را دوباره بگیرید: sudo lightwarp link';
 
   @override
   String get engineRunning => 'LightWarp در حال اجراست';
@@ -194,8 +193,7 @@ class LFa extends L {
   String get newEndpoint => 'اندپوینت جدید';
 
   @override
-  String get newEndpointHint =>
-      'همان اکانت با آدرس دیگری از کلادفلر؛ اغلب آی‌پی خروجی تازه';
+  String get newEndpointHint => 'همان اکانت با آدرس دیگری از کلادفلر؛ اغلب آی‌پی خروجی تازه';
 
   @override
   String get newAccount => 'اکانت جدید';
@@ -214,8 +212,7 @@ class LFa extends L {
   String get addAccounts => 'افزودن';
 
   @override
-  String get noAccounts =>
-      'هنوز اکانتی نیست. یکی ثبت کنید یا فایلی ایمپورت کنید.';
+  String get noAccounts => 'هنوز اکانتی نیست. یکی ثبت کنید یا فایلی ایمپورت کنید.';
 
   @override
   String get registerNew => 'ثبت اکانت جدید';
@@ -230,8 +227,7 @@ class LFa extends L {
   String get warpPlusKeyOptional => 'کلید WARP+ (اختیاری)';
 
   @override
-  String get registerRateHint =>
-      'کلادفلر فقط چند ثبت پشت‌سرهم را می‌پذیرد؛ LightWarp بینشان صبر می‌کند.';
+  String get registerRateHint => 'کلادفلر فقط چند ثبت پشت‌سرهم را می‌پذیرد؛ LightWarp بینشان صبر می‌کند.';
 
   @override
   String get register => 'ثبت';
@@ -245,8 +241,7 @@ class LFa extends L {
   String get importFile => 'وارد کردن فایل';
 
   @override
-  String get importFileHint =>
-      'فایل WireGuard ‏.conf، ‏wgcf-account.toml، ‏config.json مَسک یا accounts.json';
+  String get importFileHint => 'فایل WireGuard ‏.conf، ‏wgcf-account.toml، ‏config.json مَسک یا accounts.json';
 
   @override
   String get pasteConfig => 'چسباندن کانفیگ';
@@ -364,8 +359,7 @@ class LFa extends L {
   String get passwordHint => 'برای پورت‌های پروکسی؛ خالی یعنی بدون ورود';
 
   @override
-  String get sharedNeedsPassword =>
-      'قبل از اجازه به دستگاه‌های دیگر، نام کاربری و رمز بگذارید.';
+  String get sharedNeedsPassword => 'قبل از اجازه به دستگاه‌های دیگر، نام کاربری و رمز بگذارید.';
 
   @override
   String get rotation => 'چرخش';
@@ -402,15 +396,13 @@ class LFa extends L {
   String get uniqueIPs => 'آی‌پی خروجی متفاوت';
 
   @override
-  String get uniqueIPsHint =>
-      'تونل‌هایی که آی‌پی خروجی مشترک دارند عوض شوند (در حد امکان)';
+  String get uniqueIPsHint => 'تونل‌هایی که آی‌پی خروجی مشترک دارند عوض شوند (در حد امکان)';
 
   @override
   String get antiFilter => 'نویز ضد فیلتر';
 
   @override
-  String get antiFilterHint =>
-      'قبل از هر هندشیک WireGuard بسته‌های بی‌معنی بفرست';
+  String get antiFilterHint => 'قبل از هر هندشیک WireGuard بسته‌های بی‌معنی بفرست';
 
   @override
   String get endpoints => 'اندپوینت‌های دلخواه';
@@ -476,8 +468,7 @@ class LFa extends L {
   String get editConfig => 'ویرایش فایل کانفیگ';
 
   @override
-  String get editConfigHint =>
-      'همه‌ی تنظیمات به‌صورت YAML؛ قبل از ذخیره بررسی می‌شود';
+  String get editConfigHint => 'همه‌ی تنظیمات به‌صورت YAML؛ قبل از ذخیره بررسی می‌شود';
 
   @override
   String get discardChanges => 'تغییرات دور ریخته شوند؟';
@@ -504,8 +495,7 @@ class LFa extends L {
   }
 
   @override
-  String get pasteLinkHelp =>
-      'لینکی را که «sudo lightwarp link» روی سرور چاپ کرد بچسبانید.';
+  String get pasteLinkHelp => 'لینکی را که «sudo lightwarp link» روی سرور چاپ کرد بچسبانید.';
 
   @override
   String get serverLink => 'لینک سرور';
@@ -532,15 +522,13 @@ class LFa extends L {
   String get hostPortRequired => 'آدرس و پورت API را وارد کنید.';
 
   @override
-  String get fingerprintRequired =>
-      'برای TLS اثر انگشت ۶۴ کاراکتری گواهی لازم است.';
+  String get fingerprintRequired => 'برای TLS اثر انگشت ۶۴ کاراکتری گواهی لازم است.';
 
   @override
   String get welcome => 'به LightWarp خوش آمدید';
 
   @override
-  String get welcomeRemote =>
-      'یک سرور LightWarp اضافه کنید تا از این‌جا مدیریتش کنید.';
+  String get welcomeRemote => 'یک سرور LightWarp اضافه کنید تا از این‌جا مدیریتش کنید.';
 
   @override
   String get language => 'زبان';
@@ -567,8 +555,7 @@ class LFa extends L {
   String get about => 'درباره';
 
   @override
-  String get aboutText =>
-      'مجموعه‌ای سبک از پروکسی‌های SOCKS5 و HTTP روی Cloudflare WARP.';
+  String get aboutText => 'مجموعه‌ای سبک از پروکسی‌های SOCKS5 و HTTP روی Cloudflare WARP.';
 
   @override
   String get appVersion => 'نسخه‌ی برنامه';
@@ -607,19 +594,16 @@ class LFa extends L {
   String get onVpn => 'همه‌ی برنامه‌های این دستگاه از WARP عبور می‌کنند.';
 
   @override
-  String get onSystemProxy =>
-      'مرورگرها و برنامه‌هایی که از پروکسی سیستم پیروی می‌کنند از WARP عبور می‌کنند.';
+  String get onSystemProxy => 'مرورگرها و برنامه‌هایی که از پروکسی سیستم پیروی می‌کنند از WARP عبور می‌کنند.';
 
   @override
-  String get onProxyOnly =>
-      'فقط برنامه‌هایی که روی پروکسی زیر تنظیم کنید از WARP عبور می‌کنند.';
+  String get onProxyOnly => 'فقط برنامه‌هایی که روی پروکسی زیر تنظیم کنید از WARP عبور می‌کنند.';
 
   @override
   String get offHint => 'برای اتصال از طریق Cloudflare WARP بزنید.';
 
   @override
-  String get vpnDenied =>
-      'اندروید اجازه‌ی VPN را نداد. «اتصال» را بزنید و درخواست را تأیید کنید.';
+  String get vpnDenied => 'اندروید اجازه‌ی VPN را نداد. «اتصال» را بزنید و درخواست را تأیید کنید.';
 
   @override
   String connectFailed(String error) {
@@ -635,8 +619,7 @@ class LFa extends L {
   String get useThisDevice => 'استفاده از WARP روی همین دستگاه';
 
   @override
-  String get adminDenied =>
-      'دسترسی ادمین داده نشد و VPN شروع نشد. «پروکسی سیستم» بدون آن وصل می‌شود.';
+  String get adminDenied => 'دسترسی ادمین داده نشد و VPN شروع نشد. «پروکسی سیستم» بدون آن وصل می‌شود.';
 
   @override
   String get vpnNeedsAdmin => 'هنگام اتصال، دسترسی ادمین می‌خواهد.';
@@ -666,4 +649,7 @@ class LFa extends L {
 
   @override
   String get startLightWarp => 'روشن کردن LightWarp';
+
+  @override
+  String get engineOutput => 'آخرین خروجی LightWarp';
 }

@@ -29,11 +29,15 @@ class _DoctorPageState extends State<DoctorPage> {
       _running = true;
       _error = '';
     });
+    final state = AppScope.read(context);
     try {
-      final r = await AppScope.read(context).client!.doctor();
+      // With LightWarp off on this device, its binary runs the checks.
+      final r = state.localOff && state.engine != null ? await state.engine!.doctor() : await state.client!.doctor();
       if (mounted) setState(() => _results = r);
     } on ApiException catch (e) {
       if (mounted) setState(() => _error = e.message);
+    } on Exception catch (e) {
+      if (mounted) setState(() => _error = '$e');
     } finally {
       if (mounted) setState(() => _running = false);
     }

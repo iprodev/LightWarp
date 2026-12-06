@@ -196,5 +196,6 @@
   "settingsHint": "Изменения применяются по кнопке «Сохранить»",
   "engineOffTitle": "LightWarp выключен",
   "engineOffHint": "Аккаунты, туннели и настройки хранятся в самом LightWarp. Запустите его, чтобы их увидеть; VPN останется выключенным, пока вы не нажмёте «Подключить».",
-  "startLightWarp": "Запустить LightWarp"
+  "startLightWarp": "Запустить LightWarp",
+  "engineOutput": "Последний вывод LightWarp"
 }

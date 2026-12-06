@@ -37,9 +37,19 @@ class _LogsPageState extends State<LogsPage> {
     super.dispose();
   }
 
+  /// What the engine on this device printed before it stopped (when it is
+  /// off, its API has no logs to give).
+  String _engineTail = '';
+
   Future<void> _poll() async {
-    final client = AppScope.read(context).client;
+    final state = AppScope.read(context);
+    final client = state.client;
     if (client == null) return;
+    if (state.localOff && state.engine != null) {
+      final tail = await state.engine!.lastError();
+      if (mounted && tail != _engineTail) setState(() => _engineTail = tail);
+      return;
+    }
     try {
       final after = _lines.isEmpty ? 0 : _lines.last.seq;
       final fresh = await client.logs(after: after);
@@ -86,7 +96,36 @@ class _LogsPageState extends State<LogsPage> {
           ),
         ],
       ),
-      body: _lines.isEmpty
+      body: AppScope.of(context).localOff
+          ? ListView(
+              children: [
+                const EngineOff(),
+                if (_engineTail.isNotEmpty)
+                  Section(
+                    title: t.engineOutput,
+                    padding: const EdgeInsets.fromLTRB(0, 8, 0, 12),
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 16),
+                        child: SelectableText(
+                          _engineTail,
+                          textDirection: TextDirection.ltr,
+                          style: const TextStyle(fontFamily: kMonoFont, fontSize: 12),
+                        ),
+                      ),
+                      Align(
+                        alignment: AlignmentDirectional.centerEnd,
+                        child: TextButton.icon(
+                          onPressed: () => copyText(context, _engineTail),
+                          icon: const Icon(Icons.copy_all_outlined),
+                          label: Text(t.copy),
+                        ),
+                      ),
+                    ],
+                  ),
+              ],
+            )
+          : _lines.isEmpty
           ? (_error.isNotEmpty
                 ? ErrorView(message: _error, onRetry: _poll)
                 : const Center(child: CircularProgressIndicator()))

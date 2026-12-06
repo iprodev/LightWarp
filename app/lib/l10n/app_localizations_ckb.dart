@@ -75,8 +75,7 @@ class LCkb extends L {
   }
 
   @override
-  String get wrongToken =>
-      'سێرڤەرەکە تۆکنەکەی ڕەتکردەوە. بەستەرەکە دووبارە وەربگرەوە: sudo lightwarp link';
+  String get wrongToken => 'سێرڤەرەکە تۆکنەکەی ڕەتکردەوە. بەستەرەکە دووبارە وەربگرەوە: sudo lightwarp link';
 
   @override
   String get engineRunning => 'LightWarp کار دەکات';
@@ -194,8 +193,7 @@ class LCkb extends L {
   String get newEndpoint => 'خاڵی پەیوەندیی نوێ';
 
   @override
-  String get newEndpointHint =>
-      'هەمان هەژمار بە ناونیشانێکی تری Cloudflare؛ زۆرجار IP ی دەرچوونی نوێ';
+  String get newEndpointHint => 'هەمان هەژمار بە ناونیشانێکی تری Cloudflare؛ زۆرجار IP ی دەرچوونی نوێ';
 
   @override
   String get newAccount => 'هەژماری نوێ';
@@ -214,8 +212,7 @@ class LCkb extends L {
   String get addAccounts => 'زیادکردن';
 
   @override
-  String get noAccounts =>
-      'هێشتا هیچ ئەکاونتێک نییە. یەکێک تۆمار بکە یان فایلێک هاوردە بکە.';
+  String get noAccounts => 'هێشتا هیچ ئەکاونتێک نییە. یەکێک تۆمار بکە یان فایلێک هاوردە بکە.';
 
   @override
   String get registerNew => 'تۆمارکردنی هەژماری نوێ';
@@ -245,8 +242,7 @@ class LCkb extends L {
   String get importFile => 'هاوردەکردنی فایل';
 
   @override
-  String get importFileHint =>
-      'فایلی WireGuard ‏.conf، ‏wgcf-account.toml، ‏config.json ی MASQUE یان accounts.json';
+  String get importFileHint => 'فایلی WireGuard ‏.conf، ‏wgcf-account.toml، ‏config.json ی MASQUE یان accounts.json';
 
   @override
   String get pasteConfig => 'لکاندنی ڕێکخستن';
@@ -361,12 +357,10 @@ class LCkb extends L {
   String get password => 'وشەی نهێنی';
 
   @override
-  String get passwordHint =>
-      'بۆ پۆرتەکانی پرۆکسی؛ بەتاڵ واتە بەبێ چوونەژوورەوە';
+  String get passwordHint => 'بۆ پۆرتەکانی پرۆکسی؛ بەتاڵ واتە بەبێ چوونەژوورەوە';
 
   @override
-  String get sharedNeedsPassword =>
-      'پێش ڕێگەدان بە ئامێرەکانی تر، ناوی بەکارهێنەر و وشەی نهێنی دابنێ.';
+  String get sharedNeedsPassword => 'پێش ڕێگەدان بە ئامێرەکانی تر، ناوی بەکارهێنەر و وشەی نهێنی دابنێ.';
 
   @override
   String get rotation => 'گۆڕان';
@@ -403,15 +397,13 @@ class LCkb extends L {
   String get uniqueIPs => 'IP ی دەرچوونی جیاواز';
 
   @override
-  String get uniqueIPsHint =>
-      'ئەو تونێلانە بگۆڕدرێن کە IP ی دەرچوونی هاوبەشیان هەیە (تا ئەو جێیەی دەکرێت)';
+  String get uniqueIPsHint => 'ئەو تونێلانە بگۆڕدرێن کە IP ی دەرچوونی هاوبەشیان هەیە (تا ئەو جێیەی دەکرێت)';
 
   @override
   String get antiFilter => 'دەنگی دژە فلتەر';
 
   @override
-  String get antiFilterHint =>
-      'پێش هەر هاندشەیکێکی WireGuard پاکەتی بێمانا بنێرە';
+  String get antiFilterHint => 'پێش هەر هاندشەیکێکی WireGuard پاکەتی بێمانا بنێرە';
 
   @override
   String get endpoints => 'خاڵی پەیوەندیی دڵخواز';
@@ -477,8 +469,7 @@ class LCkb extends L {
   String get editConfig => 'دەستکاریکردنی فایلی ڕێکخستن';
 
   @override
-  String get editConfigHint =>
-      'هەموو ڕێکخستنەکان وەک YAML؛ پێش پاشەکەوتکردن دەپشکنرێن';
+  String get editConfigHint => 'هەموو ڕێکخستنەکان وەک YAML؛ پێش پاشەکەوتکردن دەپشکنرێن';
 
   @override
   String get discardChanges => 'گۆڕانکارییەکان فڕێ بدرێن؟';
@@ -505,8 +496,7 @@ class LCkb extends L {
   }
 
   @override
-  String get pasteLinkHelp =>
-      'ئەو بەستەرە بلکێنە کە «sudo lightwarp link» لەسەر سێرڤەرەکە چاپی کرد.';
+  String get pasteLinkHelp => 'ئەو بەستەرە بلکێنە کە «sudo lightwarp link» لەسەر سێرڤەرەکە چاپی کرد.';
 
   @override
   String get serverLink => 'بەستەری سێرڤەر';
@@ -533,15 +523,13 @@ class LCkb extends L {
   String get hostPortRequired => 'ناونیشان و پۆرتی API بنووسە.';
 
   @override
-  String get fingerprintRequired =>
-      'TLS پێویستی بە پەنجەمۆری ٦٤ پیتیی بڕوانامە هەیە.';
+  String get fingerprintRequired => 'TLS پێویستی بە پەنجەمۆری ٦٤ پیتیی بڕوانامە هەیە.';
 
   @override
   String get welcome => 'بەخێربێیت بۆ LightWarp';
 
   @override
-  String get welcomeRemote =>
-      'سێرڤەرێکی LightWarp زیاد بکە بۆ ئەوەی لێرەوە بەڕێوەی ببەیت.';
+  String get welcomeRemote => 'سێرڤەرێکی LightWarp زیاد بکە بۆ ئەوەی لێرەوە بەڕێوەی ببەیت.';
 
   @override
   String get language => 'زمان';
@@ -568,8 +556,7 @@ class LCkb extends L {
   String get about => 'دەربارە';
 
   @override
-  String get aboutText =>
-      'کۆمەڵەیەکی سووک لە پرۆکسییەکانی SOCKS5 و HTTP لەسەر Cloudflare WARP.';
+  String get aboutText => 'کۆمەڵەیەکی سووک لە پرۆکسییەکانی SOCKS5 و HTTP لەسەر Cloudflare WARP.';
 
   @override
   String get appVersion => 'وەشانی بەرنامە';
@@ -608,19 +595,16 @@ class LCkb extends L {
   String get onVpn => 'هەموو بەرنامەکانی ئەم ئامێرە بە WARP دا تێدەپەڕن.';
 
   @override
-  String get onSystemProxy =>
-      'وێبگەڕەکان و ئەو بەرنامانەی پرۆکسیی سیستەم بەکاردێنن بە WARP دا تێدەپەڕن.';
+  String get onSystemProxy => 'وێبگەڕەکان و ئەو بەرنامانەی پرۆکسیی سیستەم بەکاردێنن بە WARP دا تێدەپەڕن.';
 
   @override
-  String get onProxyOnly =>
-      'تەنها ئەو بەرنامانەی لەسەر پرۆکسیی خوارەوە ڕێکیان دەخەیت بە WARP دا تێدەپەڕن.';
+  String get onProxyOnly => 'تەنها ئەو بەرنامانەی لەسەر پرۆکسیی خوارەوە ڕێکیان دەخەیت بە WARP دا تێدەپەڕن.';
 
   @override
   String get offHint => 'بۆ پەیوەستبوون لە ڕێگەی Cloudflare WARP لێی بدە.';
 
   @override
-  String get vpnDenied =>
-      'ئەندرۆید ڕێگەی بە VPN نەدا. «پەیوەندی» لێبدە و داواکارییەکە پەسەند بکە.';
+  String get vpnDenied => 'ئەندرۆید ڕێگەی بە VPN نەدا. «پەیوەندی» لێبدە و داواکارییەکە پەسەند بکە.';
 
   @override
   String connectFailed(String error) {
@@ -636,12 +620,10 @@ class LCkb extends L {
   String get useThisDevice => 'بەکارهێنانی WARP لەسەر ئەم ئامێرە';
 
   @override
-  String get adminDenied =>
-      'ڕێگەپێدانی بەڕێوەبەر نەدرا و VPN دەستی پێنەکرد. «پرۆکسیی سیستەم» بەبێ ئەوە پەیوەست دەبێت.';
+  String get adminDenied => 'ڕێگەپێدانی بەڕێوەبەر نەدرا و VPN دەستی پێنەکرد. «پرۆکسیی سیستەم» بەبێ ئەوە پەیوەست دەبێت.';
 
   @override
-  String get vpnNeedsAdmin =>
-      'کاتی پەیوەستبوون ڕێگەپێدانی بەڕێوەبەر داوا دەکات.';
+  String get vpnNeedsAdmin => 'کاتی پەیوەستبوون ڕێگەپێدانی بەڕێوەبەر داوا دەکات.';
 
   @override
   String accountsSummary(int count, int plus) {
@@ -668,4 +650,7 @@ class LCkb extends L {
 
   @override
   String get startLightWarp => 'دەستپێکردنی LightWarp';
+
+  @override
+  String get engineOutput => 'دوایین دەرچوونی LightWarp';
 }

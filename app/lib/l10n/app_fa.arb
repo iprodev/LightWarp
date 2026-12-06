@@ -196,5 +196,6 @@
   "settingsHint": "تغییرها با «ذخیره» اعمال می‌شوند",
   "engineOffTitle": "LightWarp خاموش است",
   "engineOffHint": "اکانت‌ها، تونل‌ها و تنظیمات داخل خود LightWarp هستند. برای دیدنشان آن را روشن کنید؛ VPN تا وقتی «اتصال» را نزنید خاموش می‌ماند.",
-  "startLightWarp": "روشن کردن LightWarp"
+  "startLightWarp": "روشن کردن LightWarp",
+  "engineOutput": "آخرین خروجی LightWarp"
 }
