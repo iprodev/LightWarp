@@ -408,6 +408,9 @@ class LZh extends L {
   String get settingsSaved => '已保存并生效';
 
   @override
+  String get settingsSavedOffline => '已保存。LightWarp 下次启动时生效。';
+
+  @override
   String get restartNeeded => '需要重启';
 
   @override
@@ -637,7 +640,7 @@ class LZh extends L {
   String get engineOffTitle => 'LightWarp 未运行';
 
   @override
-  String get engineOffHint => '账户、隧道和设置都在 LightWarp 中。启动它即可查看；在你点击“连接”之前，VPN 保持关闭。';
+  String get engineOffHint => '隧道和实时日志只在 LightWarp 运行时存在。启动它即可查看；在你点击“连接”之前 VPN 保持关闭。';
 
   @override
   String get startLightWarp => '启动 LightWarp';

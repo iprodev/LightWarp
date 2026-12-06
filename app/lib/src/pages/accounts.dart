@@ -33,8 +33,9 @@ class _AccountsPageState extends State<AccountsPage> {
       _serverId = id;
       _accounts = null;
       _load();
-    } else if (up && !_wasUp && _accounts == null) {
-      // The engine came up after this page first asked.
+    } else if (up != _wasUp) {
+      // The engine came up or stopped: which accounts tunnels use changed
+      // (and a first start may have registered some).
       _load();
     }
     _wasUp = up;
@@ -250,15 +251,6 @@ class _AccountsPageState extends State<AccountsPage> {
     final accounts = _accounts;
     final plus = accounts?.where((a) => a.premium).length ?? 0;
     final target = _plusTarget(accounts);
-    final state = AppScope.of(context);
-    if (state.localOff) {
-      return ListView(
-        children: [
-          PageHeader(title: t.tabAccounts),
-          const EngineOff(),
-        ],
-      );
-    }
     final header = <Widget>[
       PageHeader(title: t.tabAccounts, subtitle: accounts == null ? null : t.accountsSummary(accounts.length, plus)),
       Padding(

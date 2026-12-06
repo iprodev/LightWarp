@@ -236,6 +236,7 @@ lightwarp config set KEY=VALUE ...       تغییر تنظیمات در فایل
 lightwarp link [--host HOST]             لینک افزودن این سرور به اپ
 lightwarp run --tun                      عبور ترافیک کل این کامپیوتر از استخر (root/ادمین)
 lightwarp sysproxy on --http ADDR | off | status   پروکسی سیستم دسکتاپ (برای اپ)
+lightwarp manage OPERATION                         اکانت‌ها و تنظیمات به‌صورت JSON وقتی خاموش است (برای اپ)
 ```
 
 </div>

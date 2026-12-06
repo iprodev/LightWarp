@@ -202,6 +202,7 @@ lightwarp config set KEY=VALUE ...       修改配置文件中的设置（保留
 lightwarp link [--host HOST]             输出把本服务器添加到应用的链接
 lightwarp run --tun                      让本机所有流量经过代理池（需要 root/管理员）
 lightwarp sysproxy on --http ADDR | off | status   桌面系统代理（供应用使用）
+lightwarp manage OPERATION                         关闭时以 JSON 管理账户和设置（供应用使用）
 ```
 
 ## 配置

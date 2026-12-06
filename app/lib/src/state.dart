@@ -132,6 +132,8 @@ class AppState extends ChangeNotifier {
     client?.close();
     current = s;
     client = newClient(s.endpoint);
+    // Accounts and settings work while the engine here is off.
+    if (s.local) client!.offline = engine?.manage;
     status = null;
     info = null;
     error = '';

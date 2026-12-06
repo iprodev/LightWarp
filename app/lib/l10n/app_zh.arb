@@ -124,6 +124,7 @@
   "endpoints": "自定义端点",
   "endpointsHint": "每行一个；留空为自动",
   "settingsSaved": "已保存并生效",
+  "settingsSavedOffline": "已保存。LightWarp 下次启动时生效。",
   "restartNeeded": "需要重启",
   "restartNeededMessage": "已保存。以下设置需重启后生效：{keys}。现在重启 LightWarp？",
   "restartNow": "重启",
@@ -195,7 +196,7 @@
   "warpPlusPromo": "用在账户 #{n} 上，速度更快、隧道更稳定。",
   "settingsHint": "点击“保存”后生效",
   "engineOffTitle": "LightWarp 未运行",
-  "engineOffHint": "账户、隧道和设置都在 LightWarp 中。启动它即可查看；在你点击“连接”之前，VPN 保持关闭。",
+  "engineOffHint": "隧道和实时日志只在 LightWarp 运行时存在。启动它即可查看；在你点击“连接”之前 VPN 保持关闭。",
   "startLightWarp": "启动 LightWarp",
   "engineOutput": "LightWarp 最后的输出"
 }

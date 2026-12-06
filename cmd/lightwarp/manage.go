@@ -25,9 +25,20 @@ import (
 	"github.com/iprodev/LightWarp/internal/warp"
 )
 
-// manager implements api.Manager for `lightwarp run`.
+// managedPool is what the manager needs from the pool: the running one
+// under `lightwarp run`, or offlinePool when the app manages LightWarp
+// while it is off.
+type managedPool interface {
+	Config() *config.Config
+	Status() pool.Status
+	RegisterAccount(ctx context.Context, license string) (*warp.Account, error)
+	WarpAPI(ctx context.Context, fn func(*warp.Client) error) error
+	Replace(slot int) error
+}
+
+// manager implements api.Manager for `lightwarp run` (and `lightwarp manage`).
 type manager struct {
-	pool    *pool.Pool
+	pool    managedPool
 	store   *warp.Store
 	path    string // config file; "" = built-in defaults
 	load    func(data []byte) (*config.Config, error)

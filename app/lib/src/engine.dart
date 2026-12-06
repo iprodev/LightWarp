@@ -172,6 +172,45 @@ abstract class LocalEngine {
     return [for (final j in jsonDecode(out) as List) DoctorResult.fromJson(j as Map)];
   }
 
+  /// Handles an account or settings request with the engine binary while
+  /// the engine is off (`lightwarp manage`): the same JSON its API answers,
+  /// and its errors as [ApiException]s with the API's status.
+  Future<dynamic> manage(List<String> args, {String? input}) async {
+    final p = await Process.start(await binary(), ['manage', '-c', await configPath(), ...args]);
+    final out = p.stdout.transform(utf8.decoder).join();
+    final err = p.stderr.transform(utf8.decoder).join();
+    try {
+      if (input != null) p.stdin.add(utf8.encode(input));
+      await p.stdin.close();
+    } on Exception {
+      // It did not read stdin; the answer says what happened.
+    }
+    // Registering waits for Cloudflare, a few seconds per account.
+    final code = await p.exitCode.timeout(
+      const Duration(minutes: 10),
+      onTimeout: () {
+        p.kill();
+        return -1;
+      },
+    );
+    final text = (await out).trim();
+    dynamic data;
+    try {
+      data = text.isEmpty ? null : jsonDecode(text);
+    } on FormatException {
+      data = null;
+    }
+    if (code == 0 && data != null) return data;
+    if (data is Map && data['error'] is String) {
+      throw ApiException(data['error'] as String, status: (data['status'] as num?)?.toInt() ?? 409);
+    }
+    final msg = (await err).trim();
+    throw ApiException(
+      msg.isEmpty ? 'lightwarp manage ${args.firstOrNull ?? ''} failed (exit $code)' : msg,
+      status: 500,
+    );
+  }
+
   static Future<int> _freePort() async {
     final s = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
     final port = s.port;

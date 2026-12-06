@@ -266,12 +266,16 @@ func decodeJSON(r *http.Request, v any) error {
 }
 
 func writeError(w http.ResponseWriter, err error) {
-	code := http.StatusConflict
+	writeJSON(w, ErrorStatus(err), map[string]string{"error": err.Error()})
+}
+
+// ErrorStatus is the HTTP status the API answers err with.
+func ErrorStatus(err error) int {
 	switch {
 	case errors.Is(err, ErrBadRequest):
-		code = http.StatusBadRequest
+		return http.StatusBadRequest
 	case errors.Is(err, ErrNotSupported):
-		code = http.StatusNotImplemented
+		return http.StatusNotImplemented
 	}
-	writeJSON(w, code, map[string]string{"error": err.Error()})
+	return http.StatusConflict
 }

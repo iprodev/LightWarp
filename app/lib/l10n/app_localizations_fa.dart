@@ -414,6 +414,9 @@ class LFa extends L {
   String get settingsSaved => 'ذخیره و اعمال شد';
 
   @override
+  String get settingsSavedOffline => 'ذخیره شد. LightWarp از شروع بعدی از آن استفاده می‌کند.';
+
+  @override
   String get restartNeeded => 'نیاز به راه‌اندازی مجدد';
 
   @override
@@ -645,7 +648,7 @@ class LFa extends L {
 
   @override
   String get engineOffHint =>
-      'اکانت‌ها، تونل‌ها و تنظیمات داخل خود LightWarp هستند. برای دیدنشان آن را روشن کنید؛ VPN تا وقتی «اتصال» را نزنید خاموش می‌ماند.';
+      'تونل‌ها و گزارش زنده فقط وقتی LightWarp روشن است وجود دارند. برای دیدنشان آن را روشن کنید؛ VPN تا وقتی «اتصال» را نزنید خاموش می‌ماند.';
 
   @override
   String get startLightWarp => 'روشن کردن LightWarp';

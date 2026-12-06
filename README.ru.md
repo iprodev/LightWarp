@@ -354,6 +354,7 @@ lightwarp config set KEY=VALUE ...       change settings in the file (comments a
 lightwarp link [--host HOST]             the link that adds this server to the app
 lightwarp run --tun                      route this computer through the pool (root/administrator)
 lightwarp sysproxy on --http ADDR | off | status   desktop system proxy (used by the app)
+lightwarp manage OPERATION                         accounts and settings as JSON while off (used by the app)
 ```
 
 ## Конфигурация
